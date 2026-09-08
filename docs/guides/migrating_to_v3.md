@@ -10,7 +10,7 @@ The complete changelog can be found [here](https://github.com/ovh/terraform-prov
 
 ## Recommended upgrade path
 
-Every replacement listed in this guide already exists in the latest v2 release. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
+Every replacement listed in this guide already exists in the latest v2 release, except the removal of `email` from `ovh_cloud_project_alerting`, which goes with the version bump. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
 
 1. Upgrade to the latest v2 release (`version = "~> 2.26"`) and run `terraform plan`: it should show no change.
 2. Apply the configuration changes described below, one section at a time, and run `terraform plan` after each of them. A plan that replaces or destroys a resource means a mapping is wrong: fix the configuration before going further.
@@ -28,6 +28,31 @@ terraform {
 ```
 
 4. Run `terraform init -upgrade`, then `terraform plan`: it should show no change.
+
+## `ovh_cloud_project_alerting`: `email` removed
+
+The `email` attribute of the `ovh_cloud_project_alerting` resource is removed: the API no longer returns it. Delete the `email` line from the configuration. The state drops the attribute on upgrade, so the plan shows no change on the alert.
+
+```terraform
+# v2
+resource "ovh_cloud_project_alerting" "my_alert" {
+  service_name      = "<public cloud project ID>"
+  delay             = 3600
+  email             = "aaa.bbb@domain.com"
+  monthly_threshold = 1000
+}
+```
+
+```terraform
+# v3
+resource "ovh_cloud_project_alerting" "my_alert" {
+  service_name      = "<public cloud project ID>"
+  delay             = 3600
+  monthly_threshold = 1000
+}
+```
+
+~> `email` is required in v2, so it cannot be removed beforehand: delete it in the same change as the version bump of step 3.
 
 ## `ovh_cloud_instance`: `volume_ids` removed
 

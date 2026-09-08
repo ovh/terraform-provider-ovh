@@ -2,6 +2,7 @@
 
 🧨 Breaking changes:
 
+* `r/ovh_cloud_project_alerting`: Remove the `email` attribute, which the API no longer returns. Delete the `email` line from the configuration when upgrading to v3; the state drops it and the migration plans no change on the alert
 * `r/ovh_cloud_instance`, `d/ovh_cloud_instance`: Remove the deprecated `volume_ids` attribute. Use `volumes`, a list of `{ id, role }`: replace `volume_ids = [a, b]` with `volumes = [{ id = a }, { id = b }]`, and on an instance with no `image_id` give its boot volume the role `BOOT`. The state already holds `volumes`, so the migration plans no change on the instance
 
 📚 Documentation:
