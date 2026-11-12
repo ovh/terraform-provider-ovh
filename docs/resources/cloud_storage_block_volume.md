@@ -65,7 +65,7 @@ The following arguments are supported:
 * `volume_type` - (Optional) Volume type (`CLASSIC`, `HIGH_SPEED`, `HIGH_SPEED_GEN2`). Can be changed after creation (triggers online retype).
 * `encryption` - (Optional) Encryption configuration for the volume. **Changing this value recreates the resource.** With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave `encryption` unset, as a value that differs from the source is replaced by the source one and fails the apply. The plan shows a warning when both are set.
   * `enabled` - (Optional) Whether the volume is encrypted at rest with LUKS.
-  * `kms` - (Optional) Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; the whole `encryption` block is immutable and **cannot be changed afterwards.** Filled from the source with `create_from.backup_id` or `create_from.snapshot_id`.
+  * `kms` - (Optional) Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; the whole `encryption` block is immutable and **cannot be changed afterwards.** When omitted, it holds the key the volume inherits from its source backup or snapshot; a key read back this way is never treated as a change, only a key set in the configuration that differs recreates the resource.
     * `domain_id` - (Optional) OKMS domain ID owning the service key.
     * `service_key_id` - (Optional) OKMS service key ID used to encrypt the volume.
 * `create_from` - (Optional) Source to create the volume from. Set at most one of `backup_id`, `snapshot_id` and `image_id`. **Changing this value recreates the resource.**

@@ -128,7 +128,7 @@ func TestCloudStorageBlockVolumePlanRequiresReplace(t *testing.T) {
 			configName:              "a",
 			configSizeInGB:          10,
 			configEncryption:        encryptionValue(true, kmsValue("domain-1", "key-1")),
-			expectedRequiresReplace: []*tftypes.AttributePath{kmsDomainIDPath, kmsServiceKeyIDPath},
+			expectedRequiresReplace: []*tftypes.AttributePath{encryptionKmsPath, kmsDomainIDPath, kmsServiceKeyIDPath},
 		},
 		{
 			name:                    "change the kms service key",
@@ -136,7 +136,7 @@ func TestCloudStorageBlockVolumePlanRequiresReplace(t *testing.T) {
 			configName:              "a",
 			configSizeInGB:          10,
 			configEncryption:        encryptionValue(true, kmsValue("domain-1", "key-2")),
-			expectedRequiresReplace: []*tftypes.AttributePath{kmsServiceKeyIDPath},
+			expectedRequiresReplace: []*tftypes.AttributePath{encryptionKmsPath, kmsServiceKeyIDPath},
 		},
 	}
 

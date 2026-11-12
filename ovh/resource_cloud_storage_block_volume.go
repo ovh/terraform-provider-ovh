@@ -151,28 +151,33 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 					"kms": schema.SingleNestedAttribute{
 						Optional:            true,
 						Computed:            true,
-						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; cannot be changed afterwards. Filled from the source with create_from.backup_id or create_from.snapshot_id.",
-						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.** Filled from the source with `create_from.backup_id` or `create_from.snapshot_id`.",
+						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; cannot be changed afterwards. When omitted, holds the key the volume inherits from its source backup or snapshot.",
+						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.** When omitted, holds the key the volume inherits from its source backup or snapshot.",
 						PlanModifiers: []planmodifier.Object{
 							objectplanmodifier.UseStateForUnknown(),
+							objectplanmodifier.RequiresReplaceIfConfigured(),
 						},
 						Attributes: map[string]schema.Attribute{
 							"domain_id": schema.StringAttribute{
 								CustomType:          ovhtypes.TfStringType{},
 								Optional:            true,
+								Computed:            true,
 								Description:         "OKMS domain ID owning the service key",
 								MarkdownDescription: "OKMS domain ID owning the service key",
 								PlanModifiers: []planmodifier.String{
-									stringplanmodifier.RequiresReplace(),
+									stringplanmodifier.UseStateForUnknown(),
+									stringplanmodifier.RequiresReplaceIfConfigured(),
 								},
 							},
 							"service_key_id": schema.StringAttribute{
 								CustomType:          ovhtypes.TfStringType{},
 								Optional:            true,
+								Computed:            true,
 								Description:         "OKMS service key ID used to encrypt the volume",
 								MarkdownDescription: "OKMS service key ID used to encrypt the volume",
 								PlanModifiers: []planmodifier.String{
-									stringplanmodifier.RequiresReplace(),
+									stringplanmodifier.UseStateForUnknown(),
+									stringplanmodifier.RequiresReplaceIfConfigured(),
 								},
 							},
 						},
