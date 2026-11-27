@@ -163,6 +163,7 @@ func TestUpgradeVPSStateV0Ordered(t *testing.T) {
 		"order.duration":                        "P1M",
 		"order.pricing_mode":                    "default",
 		"order.order_id":                        "42",
+		"order.options":                         "<object>",
 		"timeouts":                              "<null>",
 		"current_state":                         "<null>",
 		"iam.id":                                "5f0b6a1e-3c2d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -175,6 +176,34 @@ func TestUpgradeVPSStateV0Ordered(t *testing.T) {
 	}
 	if want := types.MapValueMust(types.StringType, map[string]attr.Value{"ovh:env": types.StringValue("prod")}); !tags.Equal(want) {
 		t.Errorf("iam.tags = %v, want %v", tags, want)
+	}
+	var options []string
+	if diags := state.GetAttribute(context.Background(), path.Root("order").AtName("options"), &options); diags.HasError() {
+		t.Fatalf("reading order.options: %v", diags)
+	}
+	if want := []string{"option-disk-100"}; !slices.Equal(options, want) {
+		t.Errorf("order.options = %q, want %q", options, want)
+	}
+}
+
+// An empty plan_option gives a null order.options.
+func TestUpgradeVPSStateV0NoPlanOption(t *testing.T) {
+	var v0 map[string]any
+	if err := json.Unmarshal([]byte(vpsTestV0OrderedState), &v0); err != nil {
+		t.Fatal(err)
+	}
+	for name, planOption := range map[string]string{"empty": `[]`, "null": `null`} {
+		t.Run(name, func(t *testing.T) {
+			v0["plan_option"] = json.RawMessage(planOption)
+			raw, err := json.Marshal(v0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vpsTestCheckValues(t, vpsTestUpgrade(t, string(raw)).Raw, map[string]string{
+				"order.order_id": "42",
+				"order.options":  "<null>",
+			})
+		})
 	}
 }
 
