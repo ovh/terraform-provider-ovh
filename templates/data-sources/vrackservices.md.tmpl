@@ -130,12 +130,43 @@ Read-Only:
 Read-Only:
 
 - `cidr` (String) Service range CIDR
+- `dhcp` (Attributes) DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services (see [below for nested schema](#nestedatt--current_state--services--service_range--dhcp))
+- `dhcp_configuration_status` (Attributes) DHCP configuration status (Beta) (see [below for nested schema](#nestedatt--current_state--services--service_range--dhcp_configuration_status))
 - `remaining_ips` (Number) Number of remaining IPs in the service range
-- `reserved_ips` (Number) Number of service range IPs reserved by OVHcloud
+- `remaining_reserved_ips` (Number) Number of OVHcloud-reserved IPs still free
 - `service_endpoints` (Attributes List) Service endpoints (see [below for nested schema](#nestedatt--current_state--services--service_range--service_endpoints))
 - `service_endpoints_configuration_status` (Attributes) Service endpoints configuration status (see [below for nested schema](#nestedatt--current_state--services--service_range--service_endpoints_configuration_status))
 - `subnet_cidr` (String) Subnet CIDR
 - `used_ips` (Number) Number of service range IPs assigned to the managed services
+- `used_reserved_ips` (Number) Number of OVHcloud-reserved IPs in use, e.g. by the DHCP service IP
+
+<a id="nestedatt--current_state--services--service_range--dhcp"></a>
+### Nested Schema for `current_state.services.service_range.dhcp`
+
+Read-Only:
+
+- `dedicated_server_interface_associations` (Attributes List) Associations between dedicated server interfaces and private IPs (see [below for nested schema](#nestedatt--current_state--services--service_range--dhcp--dedicated_server_interface_associations))
+- `display_name` (String) Display name of the DHCP configuration
+
+<a id="nestedatt--current_state--services--service_range--dhcp--dedicated_server_interface_associations"></a>
+### Nested Schema for `current_state.services.service_range.dhcp.dedicated_server_interface_associations`
+
+Read-Only:
+
+- `ip` (String) Private IP of the dedicated server interface
+- `netboot` (Boolean) Whether the dedicated server interface netboots from the vRack Services
+- `uuid` (String) UUID of the dedicated server interface
+
+
+
+<a id="nestedatt--current_state--services--service_range--dhcp_configuration_status"></a>
+### Nested Schema for `current_state.services.service_range.dhcp_configuration_status`
+
+Read-Only:
+
+- `reason` (String) Reason for the status (`MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS`), unset when the status is `READY`
+- `status` (String) Configuration status (`DRAFT`, `READY`)
+
 
 <a id="nestedatt--current_state--services--service_range--service_endpoints"></a>
 ### Nested Schema for `current_state.services.service_range.service_endpoints`
@@ -253,8 +284,27 @@ Read-Only:
 Read-Only:
 
 - `cidr` (String) Service range CIDR, contained in the referenced subnet
+- `dhcp` (Attributes) Target specification of the DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services (see [below for nested schema](#nestedatt--target_spec--services--service_range--dhcp))
 - `service_endpoints` (Attributes List) Service endpoint target specifications (see [below for nested schema](#nestedatt--target_spec--services--service_range--service_endpoints))
 - `subnet_cidr` (String) Referenced subnet CIDR
+
+<a id="nestedatt--target_spec--services--service_range--dhcp"></a>
+### Nested Schema for `target_spec.services.service_range.dhcp`
+
+Read-Only:
+
+- `dedicated_server_interface_associations` (Attributes List) Dedicated server interfaces that netboot from the vRack Services, each with its private IP (see [below for nested schema](#nestedatt--target_spec--services--service_range--dhcp--dedicated_server_interface_associations))
+- `display_name` (String) Display name of the DHCP configuration
+
+<a id="nestedatt--target_spec--services--service_range--dhcp--dedicated_server_interface_associations"></a>
+### Nested Schema for `target_spec.services.service_range.dhcp.dedicated_server_interface_associations`
+
+Read-Only:
+
+- `ip` (String) Private IP of the dedicated server interface. Must be within the subnet CIDR, outside the service range CIDR and outside any BGP range CIDR of that subnet; the first and last addresses of the subnet are reserved. Unique within the subnet
+- `uuid` (String) UUID of the dedicated server interface, in lowercase
+
+
 
 <a id="nestedatt--target_spec--services--service_range--service_endpoints"></a>
 ### Nested Schema for `target_spec.services.service_range.service_endpoints`
