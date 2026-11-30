@@ -1,15 +1,22 @@
 package ovh
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
 const (
@@ -27,6 +34,10 @@ const (
 	bgpClientPeer     = "192.168.0.21"
 	clientASN         = "64600"
 	infrastructureASN = "65000"
+
+	// Netboot IP in cidr, outside serviceRangeCidr
+	netbootIP          = "192.168.0.100"
+	netbootDisplayName = "tf.test.netboot"
 )
 
 // testAccVrackServicesBGPInfraPeers returns one infrastructure peer per edge device of the region:
@@ -802,4 +813,609 @@ func TestAccResourceVrackServices_bgpDoubleOrder(t *testing.T) {
 			},
 		},
 	})
+}
+
+// #1 - subnet AZ
+// #2 - dhcp of the service range
+func testAccVrackServicesNetbootTargetSpec(subnetAZ, dhcp string) string {
+	return fmt.Sprintf(`
+		target_spec = {
+			subnets = [
+				{
+					az   = "%s"
+					cidr = "%s"
+				},
+			]
+			services = {
+				service_range = [
+					{
+						cidr              = "%s"
+						subnet_cidr       = "%s"
+						service_endpoints = []
+						%s
+					},
+				]
+			}
+		}
+	`, subnetAZ, cidr, serviceRangeCidr, cidr, dhcp)
+}
+
+const testAccVrackServicesEligibleDedicatedServerInterfaces = `
+	data "ovh_vrackservices_eligible_dedicated_server_interfaces" "eligible" {
+		vrack_services_id = ovh_vrack_vrackservices.vrack-vrackservices-binding.vrack_services
+	}
+`
+
+// testCheckAttrListed checks that one of the resource attributes matching the pattern has the value.
+func testCheckAttrListed(resource string, attrPattern *regexp.Regexp, value string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resource]
+		if !ok {
+			return fmt.Errorf("resource not found")
+		}
+
+		for name, attrValue := range rs.Primary.Attributes {
+			if attrPattern.MatchString(name) && attrValue == value {
+				return nil
+			}
+		}
+		return fmt.Errorf("expected %q to be listed in %s", value, attrPattern)
+	}
+}
+
+func TestAccResourceVrackServices_netboot(t *testing.T) {
+	region := os.Getenv("OVH_VRACK_SERVICES_REGION")
+	subnetAZ := os.Getenv("OVH_VRACK_SERVICES_SUBNET_AZ")
+	vrackServiceName := os.Getenv("OVH_VRACK_SERVICE_TEST")
+	interfaceUUID := os.Getenv("OVH_VRACK_SERVICES_NETBOOT_INTERFACE_UUID_TEST")
+
+	const (
+		resourceName   = "ovh_vrackservices.tf-acc-vrackservices"
+		targetRange    = "target_spec.services.service_range.0."
+		currentRange   = "current_state.services.service_range.0."
+		associationsNb = "dhcp.dedicated_server_interface_associations.#"
+	)
+
+	binding := fmt.Sprintf(testAccVrackVrackServicesBinding, vrackServiceName)
+
+	// dhcp and its attributes are Optional+Computed: once applied, what the API reports must leave
+	// nothing to change, including when dhcp or one of its attributes is omitted.
+	emptyPlan := resource.ConfigPlanChecks{
+		PostApplyPreRefresh:  []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+		PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheckVrackServicesNetboot(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				// Step 1 - order with an untagged subnet and its service range
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region, testAccVrackServicesNetbootTargetSpec(subnetAZ, "")),
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.services.service_range.#", "1"),
+					testCheckAttrNull(resourceName, targetRange+associationsNb),
+					testCheckAttrNull(resourceName, currentRange+associationsNb),
+					testCheckAttrNull(resourceName, currentRange+"dhcp_configuration_status.status"),
+				),
+			},
+			{
+				// Step 2 - associate to the vRack of the dedicated server: its interface becomes eligible
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region, testAccVrackServicesNetbootTargetSpec(subnetAZ, "")) +
+					binding + testAccVrackServicesEligibleDedicatedServerInterfaces,
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_vrack_vrackservices.vrack-vrackservices-binding", "service_name", vrackServiceName),
+					testCheckAttrListed(
+						"data.ovh_vrackservices_eligible_dedicated_server_interfaces.eligible",
+						regexp.MustCompile(`^eligible_interfaces\.\d+\.dedicated_server_interfaces\.\d+\.uuid$`),
+						interfaceUUID,
+					),
+				),
+			},
+			{
+				// Step 3 - netboot the dedicated server interface
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region,
+					testAccVrackServicesNetbootTargetSpec(subnetAZ, fmt.Sprintf(`
+						dhcp = {
+							display_name = "%s"
+							dedicated_server_interface_associations = [
+								{
+									uuid = "%s"
+									ip   = "%s"
+								},
+							]
+						}
+					`, netbootDisplayName, interfaceUUID, netbootIP)),
+				) + binding,
+
+				ConfigPlanChecks: emptyPlan,
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.display_name", netbootDisplayName),
+					resource.TestCheckResourceAttr(resourceName, targetRange+associationsNb, "1"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.dedicated_server_interface_associations.0.uuid", interfaceUUID),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.dedicated_server_interface_associations.0.ip", netbootIP),
+				),
+			},
+			{
+				// Step 4 - refresh: current state of the netboot
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region,
+					testAccVrackServicesNetbootTargetSpec(subnetAZ, fmt.Sprintf(`
+						dhcp = {
+							display_name = "%s"
+							dedicated_server_interface_associations = [
+								{
+									uuid = "%s"
+									ip   = "%s"
+								},
+							]
+						}
+					`, netbootDisplayName, interfaceUUID, netbootIP)),
+				) + binding,
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp_configuration_status.status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp.display_name", netbootDisplayName),
+					resource.TestCheckResourceAttr(resourceName, currentRange+associationsNb, "1"),
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp.dedicated_server_interface_associations.0.uuid", interfaceUUID),
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp.dedicated_server_interface_associations.0.ip", netbootIP),
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp.dedicated_server_interface_associations.0.netboot", "true"),
+				),
+			},
+			{
+				// Step 5 - import: without a prior state, dhcp is rebuilt from the API
+				ResourceName:            resourceName,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"plan", "ovh_subsidiary", "order"},
+			},
+			{
+				// Step 6 - unbind the dedicated server interface, display_name omitted is kept
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region,
+					testAccVrackServicesNetbootTargetSpec(subnetAZ, `
+						dhcp = {
+							dedicated_server_interface_associations = []
+						}
+					`),
+				) + binding,
+
+				ConfigPlanChecks: emptyPlan,
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+associationsNb, "0"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.display_name", netbootDisplayName),
+				),
+			},
+			{
+				// Step 7 - dhcp omitted: the DHCP configuration is kept
+				Config: fmt.Sprintf(testAccVrackServicesConfig, region, testAccVrackServicesNetbootTargetSpec(subnetAZ, "")) + binding,
+
+				ConfigPlanChecks: emptyPlan,
+
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+associationsNb, "0"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.display_name", netbootDisplayName),
+					resource.TestCheckResourceAttr(resourceName, currentRange+"dhcp_configuration_status.status", "DRAFT"),
+					resource.TestCheckResourceAttr(resourceName, currentRange+associationsNb, "0"),
+				),
+			},
+		},
+	})
+}
+
+// testDhcpAssociations builds DHCP associations from uuid, ip pairs.
+func testDhcpAssociations(pairs ...string) ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue] {
+	type association = TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+
+	elems := make([]attr.Value, 0, len(pairs)/2)
+	for idx := 0; idx < len(pairs); idx += 2 {
+		elems = append(elems, association{
+			Uuid:  ovhtypes.NewTfStringValue(pairs[idx]),
+			Ip:    ovhtypes.NewTfStringValue(pairs[idx+1]),
+			state: attr.ValueStateKnown,
+		})
+	}
+
+	return ovhtypes.TfListNestedValue[association]{
+		ListValue: basetypes.NewListValueMust(association{}.Type(context.Background()), elems),
+	}
+}
+
+func testDhcp(displayName ovhtypes.TfStringValue, pairs ...string) TargetSpecServicesServiceRangeDhcpValue {
+	return TargetSpecServicesServiceRangeDhcpValue{
+		DisplayName:                          displayName,
+		DedicatedServerInterfaceAssociations: testDhcpAssociations(pairs...),
+		state:                                attr.ValueStateKnown,
+	}
+}
+
+func testServiceRange(cidr, subnetCidr string, dhcp TargetSpecServicesServiceRangeDhcpValue) TargetSpecServicesServiceRangeValue {
+	type endpoint = TargetSpecServicesServiceRangeServiceEndpointsValue
+
+	return TargetSpecServicesServiceRangeValue{
+		Cidr:       ovhtypes.NewTfStringValue(cidr),
+		SubnetCidr: ovhtypes.NewTfStringValue(subnetCidr),
+		Dhcp:       dhcp,
+		ServiceEndpoints: ovhtypes.TfListNestedValue[endpoint]{
+			ListValue: basetypes.NewListValueMust(endpoint{}.Type(context.Background()), []attr.Value{}),
+		},
+		state: attr.ValueStateKnown,
+	}
+}
+
+func testVrackServicesModel(serviceRanges ...TargetSpecServicesServiceRangeValue) *VrackServicesModel {
+	return &VrackServicesModel{
+		TargetSpec: VrackServicesTargetSpecValue{
+			Services: TargetSpecServicesValue{
+				ServiceRange: newVrackServicesServiceRangeList(serviceRanges),
+				state:        attr.ValueStateKnown,
+			},
+			state: attr.ValueStateKnown,
+		},
+	}
+}
+
+// testDhcpSummary renders the DHCP of each service range as "<display name>|<uuid>=<ip>,…",
+// "null" or "unknown".
+func testDhcpSummary(serviceRanges ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]) []string {
+	res := []string{}
+	for _, serviceRange := range vrackServicesServiceRanges(serviceRanges) {
+		switch {
+		case serviceRange.Dhcp.IsNull():
+			res = append(res, "null")
+		case serviceRange.Dhcp.IsUnknown():
+			res = append(res, "unknown")
+		default:
+			associations := []string{}
+			for _, elem := range serviceRange.Dhcp.DedicatedServerInterfaceAssociations.Elements() {
+				association := elem.(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+				associations = append(associations, association.Uuid.ValueString()+"="+association.Ip.ValueString())
+			}
+			res = append(res, serviceRange.Dhcp.DisplayName.String()+"|"+strings.Join(associations, ","))
+		}
+	}
+	return res
+}
+
+var (
+	testDhcpNull            = NewTargetSpecServicesServiceRangeDhcpValueNull()
+	testDhcpUnknown         = NewTargetSpecServicesServiceRangeDhcpValueUnknown()
+	testNameUnknown         = ovhtypes.TfStringValue{StringValue: basetypes.NewStringUnknown()}
+	testAssociationsUnknown = ovhtypes.NewListNestedObjectValueOfUnknown[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](context.Background())
+)
+
+func TestVrackServicesDhcpTargetSpecToUpdate(t *testing.T) {
+	remote := testVrackServicesModel(
+		testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(ovhtypes.NewTfStringValue("remote"), "uuid-a", "10.0.0.10", "uuid-b", "10.0.0.11")),
+		testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpNull),
+	)
+
+	testCases := map[string]struct {
+		planned  []TargetSpecServicesServiceRangeValue
+		expected []string
+	}{
+		"dhcp omitted keeps the remote one": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcpUnknown)},
+			expected: []string{`"remote"|uuid-a=10.0.0.10,uuid-b=10.0.0.11`},
+		},
+		"null dhcp keeps the remote one": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcpNull)},
+			expected: []string{`"remote"|uuid-a=10.0.0.10,uuid-b=10.0.0.11`},
+		},
+		"dhcp omitted without remote one stays unset": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpUnknown)},
+			expected: []string{"null"},
+		},
+		"configured dhcp is sent as written": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(ovhtypes.NewTfStringValue("planned"), "uuid-c", "10.0.0.12"))},
+			expected: []string{`"planned"|uuid-c=10.0.0.12`},
+		},
+		"empty associations are sent as written": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(ovhtypes.NewTfStringValue("planned")))},
+			expected: []string{`"planned"|`},
+		},
+		"display_name omitted keeps the remote one": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(testNameUnknown, "uuid-c", "10.0.0.12"))},
+			expected: []string{`"remote"|uuid-c=10.0.0.12`},
+		},
+		"display_name omitted without remote one stays unknown": {
+			planned:  []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcp(testNameUnknown, "uuid-c", "10.0.1.12"))},
+			expected: []string{`<unknown>|uuid-c=10.0.1.12`},
+		},
+		"associations omitted keep the remote ones": {
+			planned: []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.0.0/29", "10.0.0.0/24", TargetSpecServicesServiceRangeDhcpValue{
+				DisplayName:                          ovhtypes.NewTfStringValue("planned"),
+				DedicatedServerInterfaceAssociations: testAssociationsUnknown,
+				state:                                attr.ValueStateKnown,
+			})},
+			expected: []string{`"planned"|uuid-a=10.0.0.10,uuid-b=10.0.0.11`},
+		},
+		"associations omitted without remote ones are empty": {
+			planned: []TargetSpecServicesServiceRangeValue{testServiceRange("10.0.1.0/29", "10.0.1.0/24", TargetSpecServicesServiceRangeDhcpValue{
+				DisplayName:                          ovhtypes.NewTfStringValue("planned"),
+				DedicatedServerInterfaceAssociations: testAssociationsUnknown,
+				state:                                attr.ValueStateKnown,
+			})},
+			expected: []string{`"planned"|`},
+		},
+		"a service range is matched by cidr and subnet_cidr": {
+			planned: []TargetSpecServicesServiceRangeValue{
+				testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpUnknown),
+				testServiceRange("10.0.0.8/29", "10.0.0.0/24", testDhcpUnknown),
+				testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcpUnknown),
+			},
+			expected: []string{"null", "null", `"remote"|uuid-a=10.0.0.10,uuid-b=10.0.0.11`},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			planned := testVrackServicesModel(testCase.planned...)
+
+			serviceRanges := dhcpTargetSpecToUpdate(planned.TargetSpec.Services, remote)
+			if serviceRanges == nil {
+				t.Fatal("expected service ranges")
+			}
+			if actual := testDhcpSummary(*serviceRanges); !reflect.DeepEqual(actual, testCase.expected) {
+				t.Errorf("expected %v, got %v", testCase.expected, actual)
+			}
+		})
+	}
+
+	t.Run("services not set", func(t *testing.T) {
+		if serviceRanges := dhcpTargetSpecToUpdate(TargetSpecServicesValue{}, remote); serviceRanges != nil {
+			t.Errorf("expected no service ranges, got %v", serviceRanges)
+		}
+
+		updateData := (&VrackServicesModel{}).ToUpdate()
+		setDhcpTargetSpecToUpdate(updateData, TargetSpecServicesValue{}, remote)
+	})
+}
+
+// The service ranges are marshalled as is into the PUT body: a dhcp that is not set must be
+// sent as null, and never as an object with null fields.
+func TestVrackServicesDhcpTargetSpecToUpdate_payload(t *testing.T) {
+	remote := &VrackServicesModel{}
+	remotePayload := `{"targetSpec": {"subnets": [], "services": {"serviceRange": [
+		{"cidr": "10.0.0.0/29", "subnetCidr": "10.0.0.0/24", "serviceEndpoints": [], "dhcp": {
+			"displayName": null,
+			"dedicatedServerInterfaceAssociations": [{"uuid": "uuid-a", "ip": "10.0.0.10"}]
+		}},
+		{"cidr": "10.0.1.0/29", "subnetCidr": "10.0.1.0/24", "serviceEndpoints": []}
+	]}}}`
+	if err := json.Unmarshal([]byte(remotePayload), remote); err != nil {
+		t.Fatal(err)
+	}
+
+	planned := testVrackServicesModel(
+		testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcpUnknown),
+		testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpUnknown),
+		testServiceRange("10.0.2.0/29", "10.0.2.0/24", testDhcpNull),
+		testServiceRange("10.0.3.0/29", "10.0.3.0/24", testDhcp(testNameUnknown)),
+	)
+
+	updateData := planned.ToUpdate()
+	setDhcpTargetSpecToUpdate(updateData, planned.TargetSpec.Services, remote)
+
+	payload, err := json.Marshal(updateData.TargetSpec.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := `{"serviceRange":[` +
+		`{"cidr":"10.0.0.0/29","dhcp":{"dedicatedServerInterfaceAssociations":[{"ip":"10.0.0.10","uuid":"uuid-a"}],"displayName":null},"serviceEndpoints":[],"subnetCidr":"10.0.0.0/24"},` +
+		`{"cidr":"10.0.1.0/29","dhcp":null,"serviceEndpoints":[],"subnetCidr":"10.0.1.0/24"},` +
+		`{"cidr":"10.0.2.0/29","dhcp":null,"serviceEndpoints":[],"subnetCidr":"10.0.2.0/24"},` +
+		`{"cidr":"10.0.3.0/29","dhcp":{"dedicatedServerInterfaceAssociations":[],"displayName":null},"serviceEndpoints":[],"subnetCidr":"10.0.3.0/24"}` +
+		`]}`
+	if string(payload) != expected {
+		t.Errorf("expected %s\ngot %s", expected, payload)
+	}
+
+	// Without the helper, the planned service ranges still never carry an object with null fields
+	payload, err = json.Marshal(planned.ToUpdate().TargetSpec.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), `"dedicatedServerInterfaceAssociations":null`) {
+		t.Errorf("unexpected dhcp object with null fields in %s", payload)
+	}
+}
+
+func TestVrackServicesDhcpTargetSpecFromRemote(t *testing.T) {
+	remote := testVrackServicesModel(
+		testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(ovhtypes.NewTfStringValue("remote"), "uuid-b", "10.0.0.11")),
+		testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpNull),
+	)
+	state := testVrackServicesModel(
+		testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(ovhtypes.NewTfStringValue("state"), "uuid-a", "10.0.0.10", "uuid-b", "10.0.0.11")),
+		testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcp(ovhtypes.NewTfStringValue("state"), "uuid-c", "10.0.1.10")),
+	)
+
+	actual := testDhcpSummary(dhcpTargetSpecFromRemote(state.TargetSpec.Services.ServiceRange, remote))
+	expected := []string{`"remote"|uuid-b=10.0.0.11`, "null"}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Errorf("expected %v, got %v", expected, actual)
+	}
+
+	null := ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]{}
+	if !dhcpTargetSpecFromRemote(null, remote).IsNull() {
+		t.Error("expected null service ranges to stay null")
+	}
+}
+
+func TestVrackServicesReorderDhcpAssociations(t *testing.T) {
+	name := ovhtypes.NewTfStringValue("name")
+	reference := testVrackServicesModel(
+		testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(name, "uuid-c", "10.0.0.12", "uuid-a", "10.0.0.10", "uuid-b", "10.0.0.11")),
+		testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcpUnknown),
+	).TargetSpec.Services.ServiceRange
+
+	testCases := map[string]struct {
+		serviceRanges []TargetSpecServicesServiceRangeValue
+		expected      []string
+	}{
+		"reference order is followed": {
+			serviceRanges: []TargetSpecServicesServiceRangeValue{
+				testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(name, "uuid-a", "10.0.0.10", "uuid-b", "10.0.0.11", "uuid-c", "10.0.0.12")),
+			},
+			expected: []string{`"name"|uuid-c=10.0.0.12,uuid-a=10.0.0.10,uuid-b=10.0.0.11`},
+		},
+		"missing association": {
+			serviceRanges: []TargetSpecServicesServiceRangeValue{
+				testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(name, "uuid-b", "10.0.0.11", "uuid-c", "10.0.0.12")),
+			},
+			expected: []string{`"name"|uuid-c=10.0.0.12,uuid-b=10.0.0.11`},
+		},
+		"associations missing from the reference come last, in their order": {
+			serviceRanges: []TargetSpecServicesServiceRangeValue{
+				testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(name, "uuid-z", "10.0.0.20", "uuid-b", "10.0.0.11", "uuid-y", "10.0.0.21", "uuid-c", "10.0.0.12")),
+			},
+			expected: []string{`"name"|uuid-c=10.0.0.12,uuid-b=10.0.0.11,uuid-z=10.0.0.20,uuid-y=10.0.0.21`},
+		},
+		"no reference order": {
+			serviceRanges: []TargetSpecServicesServiceRangeValue{
+				testServiceRange("10.0.1.0/29", "10.0.1.0/24", testDhcp(name, "uuid-b", "10.0.1.11", "uuid-a", "10.0.1.10")),
+				testServiceRange("10.0.2.0/29", "10.0.2.0/24", testDhcp(name, "uuid-b", "10.0.2.11", "uuid-a", "10.0.2.10")),
+				testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcpNull),
+			},
+			expected: []string{`"name"|uuid-b=10.0.1.11,uuid-a=10.0.1.10`, `"name"|uuid-b=10.0.2.11,uuid-a=10.0.2.10`, "null"},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			serviceRanges := newVrackServicesServiceRangeList(testCase.serviceRanges)
+
+			if actual := testDhcpSummary(reorderDhcpAssociations(serviceRanges, reference)); !reflect.DeepEqual(actual, testCase.expected) {
+				t.Errorf("expected %v, got %v", testCase.expected, actual)
+			}
+		})
+	}
+}
+
+// A refresh must store the remote current state, including the values already known in the
+// prior state, and the remote DHCP target specification in the order of the prior state.
+func TestRefreshVrackServicesState(t *testing.T) {
+	const payload = `{
+		"id": "vrs-test",
+		"checksum": "%s",
+		"resourceStatus": "READY",
+		"currentState": {
+			"region": "eu-west-lim",
+			"vrackId": "pn-000000",
+			"subnets": [{"az": "eu-west-lim-a", "cidr": "10.0.0.0/24"}],
+			"services": {"serviceRange": [{
+				"cidr": "10.0.0.0/29",
+				"subnetCidr": "10.0.0.0/24",
+				"remainingIps": 3,
+				"usedIps": 0,
+				"usedReservedIps": %d,
+				"remainingReservedIps": %d,
+				"serviceEndpoints": [],
+				"dhcp": {"displayName": "netboot", "dedicatedServerInterfaceAssociations": [%s]},
+				"dhcpConfigurationStatus": {"status": "%s", "reason": %s}
+			}]}
+		},
+		"targetSpec": {
+			"subnets": [{"az": "eu-west-lim-a", "cidr": "10.0.0.0/24"}],
+			"services": {"serviceRange": [{
+				"cidr": "10.0.0.0/29",
+				"subnetCidr": "10.0.0.0/24",
+				"serviceEndpoints": [],
+				"dhcp": {"displayName": "netboot", "dedicatedServerInterfaceAssociations": [%s]}
+			}]}
+		}
+	}`
+
+	unmarshal := func(payload string) *VrackServicesModel {
+		model := &VrackServicesModel{}
+		if err := json.Unmarshal([]byte(payload), model); err != nil {
+			t.Fatal(err)
+		}
+		return model
+	}
+
+	type currentAssociation = CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+	currentRange := func(model *VrackServicesModel) CurrentStateServicesServiceRangeValue {
+		return model.CurrentState.Services.ServiceRange.Elements()[0].(CurrentStateServicesServiceRangeValue)
+	}
+
+	t.Run("same number of associations", func(t *testing.T) {
+		// Prior state: uuid-b then uuid-a, uuid-a not netbooting yet
+		state := unmarshal(fmt.Sprintf(payload, "checksum-1", 1, 3,
+			`{"uuid": "uuid-b", "ip": "10.0.0.11", "netboot": true}, {"uuid": "uuid-a", "ip": "10.0.0.10", "netboot": false}`,
+			"READY", "null",
+			`{"uuid": "uuid-b", "ip": "10.0.0.11"}, {"uuid": "uuid-a", "ip": "10.0.0.10"}`))
+		// Remote: other order, uuid-a netboots and moved to another IP
+		remote := unmarshal(fmt.Sprintf(payload, "checksum-2", 2, 2,
+			`{"uuid": "uuid-a", "ip": "10.0.0.12", "netboot": true}, {"uuid": "uuid-b", "ip": "10.0.0.11", "netboot": true}`,
+			"READY", "null",
+			`{"uuid": "uuid-a", "ip": "10.0.0.12"}, {"uuid": "uuid-b", "ip": "10.0.0.11"}`))
+
+		refreshVrackServicesState(state, remote)
+
+		if !state.CurrentState.Equal(remote.CurrentState) {
+			t.Error("expected the remote current state")
+		}
+		current := currentRange(state)
+		if actual := current.UsedReservedIps.ValueInt64(); actual != 2 {
+			t.Errorf("expected used_reserved_ips 2, got %d", actual)
+		}
+		first := current.Dhcp.DedicatedServerInterfaceAssociations.Elements()[0].(currentAssociation)
+		if first.Uuid.ValueString() != "uuid-a" || !first.Netboot.ValueBool() || first.Ip.ValueString() != "10.0.0.12" {
+			t.Errorf("expected the remote association uuid-a, got %s %s netboot=%t", first.Uuid.ValueString(), first.Ip.ValueString(), first.Netboot.ValueBool())
+		}
+
+		expected := []string{`"netboot"|uuid-b=10.0.0.11,uuid-a=10.0.0.12`}
+		if actual := testDhcpSummary(state.TargetSpec.Services.ServiceRange); !reflect.DeepEqual(actual, expected) {
+			t.Errorf("expected target dhcp %v, got %v", expected, actual)
+		}
+		if actual := state.Checksum.ValueString(); actual != "checksum-2" {
+			t.Errorf("expected checksum-2, got %s", actual)
+		}
+	})
+
+	t.Run("association removed by the API", func(t *testing.T) {
+		state := unmarshal(fmt.Sprintf(payload, "checksum-1", 1, 3,
+			`{"uuid": "uuid-a", "ip": "10.0.0.10", "netboot": true}`,
+			"READY", "null",
+			`{"uuid": "uuid-a", "ip": "10.0.0.10"}`))
+		remote := unmarshal(fmt.Sprintf(payload, "checksum-2", 1, 3,
+			``, "DRAFT", `"MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS"`, ``))
+
+		refreshVrackServicesState(state, remote)
+
+		status := currentRange(state).DhcpConfigurationStatus
+		if status.Status.ValueString() != "DRAFT" || status.Reason.ValueString() != "MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS" {
+			t.Errorf("expected DRAFT / MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS, got %s / %s", status.Status.ValueString(), status.Reason.ValueString())
+		}
+
+		expected := []string{`"netboot"|`}
+		if actual := testDhcpSummary(state.TargetSpec.Services.ServiceRange); !reflect.DeepEqual(actual, expected) {
+			t.Errorf("expected target dhcp %v, got %v", expected, actual)
+		}
+	})
+}
+
+// The writable DHCP value embeds a nil pointer to the DHCP value, whose MarshalJSON must not be
+// promoted to it.
+func TestVrackServicesDhcpWritableValue_marshal(t *testing.T) {
+	serviceRange := testServiceRange("10.0.0.0/29", "10.0.0.0/24", testDhcp(testNameUnknown, "uuid-a", "10.0.0.10"))
+
+	payload, err := json.Marshal(serviceRange.ToUpdate())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := `{"cidr":"10.0.0.0/29","dhcp":{"dedicatedServerInterfaceAssociations":[{"ip":"10.0.0.10","uuid":"uuid-a"}]},"serviceEndpoints":[],"subnetCidr":"10.0.0.0/24"}`
+	if string(payload) != expected {
+		t.Errorf("expected %s\ngot %s", expected, payload)
+	}
 }

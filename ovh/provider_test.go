@@ -483,6 +483,17 @@ func testAccPreCheckVrackServicesBGP(t *testing.T) {
 	checkEnvOrSkip(t, "OVH_VRACK_SERVICE_TEST")
 }
 
+// Checks that the environment variables needed for the /vrackServices netboot (DHCP) acceptance tests
+// are set.
+func testAccPreCheckVrackServicesNetboot(t *testing.T) {
+	testAccPreCheckCredentials(t)
+	checkEnvOrSkip(t, "OVH_TESTACC_ORDER_VRACK_SERVICES")
+	checkEnvOrSkip(t, "OVH_VRACK_SERVICES_REGION")
+	checkEnvOrSkip(t, "OVH_VRACK_SERVICES_SUBNET_AZ")
+	checkEnvOrSkip(t, "OVH_VRACK_SERVICE_TEST")
+	checkEnvOrSkip(t, "OVH_VRACK_SERVICES_NETBOOT_INTERFACE_UUID_TEST")
+}
+
 // Checks that the environment variables needed for /vrackServices datasource basic acceptance tests
 // are set.
 func testAccPreCheckVrackServicesData(t *testing.T) {

@@ -155,6 +155,7 @@ The `ovh_vrackservices` resource and the `ovh_vrackservices` and `ovh_vrackservi
 | — | `target_spec.subnets[].az` (required) |
 | `current_state.subnets[].service_range` | `current_state.services.service_range[]` |
 | `current_state.subnets[].service_endpoints` | `current_state.services.service_range[].service_endpoints` |
+| `current_state.subnets[].service_range.reserved_ips` | `current_state.services.service_range[].used_reserved_ips` and `remaining_reserved_ips` |
 | `current_state.product_status` | `current_state.configuration_status.status` (`DRAFT`, `READY`, `SUSPENDED`): `READY` replaces `ACTIVE` |
 
 ```terraform

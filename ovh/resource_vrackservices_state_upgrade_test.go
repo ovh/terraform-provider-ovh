@@ -101,7 +101,6 @@ func TestVrackServicesStateUpgradeV0(t *testing.T) {
 								"cidr": "192.168.0.0/29",
 								"subnet_cidr": "192.168.0.0/24",
 								"remaining_ips": 2,
-								"reserved_ips": 5,
 								"used_ips": 1,
 								"service_endpoints": [
 									{
@@ -114,7 +113,6 @@ func TestVrackServicesStateUpgradeV0(t *testing.T) {
 								"cidr": "10.0.0.0/28",
 								"subnet_cidr": "10.0.0.0/24",
 								"remaining_ips": 11,
-								"reserved_ips": 5,
 								"used_ips": 0,
 								"service_endpoints": []
 							}
