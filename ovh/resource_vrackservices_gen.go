@@ -266,17 +266,92 @@ func VrackServicesResourceSchema(ctx context.Context) schema.Schema {
 										Description:         "Service range CIDR",
 										MarkdownDescription: "Service range CIDR",
 									},
+									"dhcp": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"dedicated_server_interface_associations": schema.ListNestedAttribute{
+												NestedObject: schema.NestedAttributeObject{
+													Attributes: map[string]schema.Attribute{
+														"ip": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "Private IP of the dedicated server interface",
+															MarkdownDescription: "Private IP of the dedicated server interface",
+														},
+														"netboot": schema.BoolAttribute{
+															CustomType:          ovhtypes.TfBoolType{},
+															Computed:            true,
+															Description:         "Whether the dedicated server interface netboots from the vRack Services",
+															MarkdownDescription: "Whether the dedicated server interface netboots from the vRack Services",
+														},
+														"uuid": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "UUID of the dedicated server interface",
+															MarkdownDescription: "UUID of the dedicated server interface",
+														},
+													},
+													CustomType: CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+														ObjectType: types.ObjectType{
+															AttrTypes: CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx),
+														},
+													},
+												},
+												CustomType:          ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+												Computed:            true,
+												Description:         "Associations between dedicated server interfaces and private IPs",
+												MarkdownDescription: "Associations between dedicated server interfaces and private IPs",
+											},
+											"display_name": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Display name of the DHCP configuration",
+												MarkdownDescription: "Display name of the DHCP configuration",
+											},
+										},
+										CustomType: CurrentStateServicesServiceRangeDhcpType{
+											ObjectType: types.ObjectType{
+												AttrTypes: CurrentStateServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+											},
+										},
+										Computed:            true,
+										Description:         "DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
+										MarkdownDescription: "DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
+									},
+									"dhcp_configuration_status": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"reason": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Reason for the status (`MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS`), unset when the status is `READY`",
+												MarkdownDescription: "Reason for the status (`MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS`), unset when the status is `READY`",
+											},
+											"status": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Configuration status (`DRAFT`, `READY`)",
+												MarkdownDescription: "Configuration status (`DRAFT`, `READY`)",
+											},
+										},
+										CustomType: CurrentStateServicesServiceRangeDhcpConfigurationStatusType{
+											ObjectType: types.ObjectType{
+												AttrTypes: CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.AttributeTypes(ctx),
+											},
+										},
+										Computed:            true,
+										Description:         "DHCP configuration status (Beta)",
+										MarkdownDescription: "DHCP configuration status (Beta)",
+									},
 									"remaining_ips": schema.Int64Attribute{
 										CustomType:          ovhtypes.TfInt64Type{},
 										Computed:            true,
 										Description:         "Number of remaining IPs in the service range",
 										MarkdownDescription: "Number of remaining IPs in the service range",
 									},
-									"reserved_ips": schema.Int64Attribute{
+									"remaining_reserved_ips": schema.Int64Attribute{
 										CustomType:          ovhtypes.TfInt64Type{},
 										Computed:            true,
-										Description:         "Number of service range IPs reserved by OVHcloud",
-										MarkdownDescription: "Number of service range IPs reserved by OVHcloud",
+										Description:         "Number of OVHcloud-reserved IPs still free",
+										MarkdownDescription: "Number of OVHcloud-reserved IPs still free",
 									},
 									"service_endpoints": schema.ListNestedAttribute{
 										NestedObject: schema.NestedAttributeObject{
@@ -361,6 +436,12 @@ func VrackServicesResourceSchema(ctx context.Context) schema.Schema {
 										Computed:            true,
 										Description:         "Number of service range IPs assigned to the managed services",
 										MarkdownDescription: "Number of service range IPs assigned to the managed services",
+									},
+									"used_reserved_ips": schema.Int64Attribute{
+										CustomType:          ovhtypes.TfInt64Type{},
+										Computed:            true,
+										Description:         "Number of OVHcloud-reserved IPs in use, e.g. by the DHCP service IP",
+										MarkdownDescription: "Number of OVHcloud-reserved IPs in use, e.g. by the DHCP service IP",
 									},
 								},
 								CustomType: CurrentStateServicesServiceRangeType{
@@ -635,6 +716,56 @@ func VrackServicesResourceSchema(ctx context.Context) schema.Schema {
 										Required:            true,
 										Description:         "Service range CIDR, contained in the referenced subnet",
 										MarkdownDescription: "Service range CIDR, contained in the referenced subnet",
+									},
+									"dhcp": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"dedicated_server_interface_associations": schema.ListNestedAttribute{
+												NestedObject: schema.NestedAttributeObject{
+													Attributes: map[string]schema.Attribute{
+														"ip": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Optional:            true,
+															Computed:            true,
+															Description:         "Private IP of the dedicated server interface. Must be within the subnet CIDR, outside the service range CIDR and outside any BGP range CIDR of that subnet; the first and last addresses of the subnet are reserved. Unique within the subnet",
+															MarkdownDescription: "Private IP of the dedicated server interface. Must be within the subnet CIDR, outside the service range CIDR and outside any BGP range CIDR of that subnet; the first and last addresses of the subnet are reserved. Unique within the subnet",
+														},
+														"uuid": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Optional:            true,
+															Computed:            true,
+															Description:         "UUID of the dedicated server interface, in lowercase. Eligible interfaces are listed by the `ovh_vrackservices_eligible_dedicated_server_interfaces` data source",
+															MarkdownDescription: "UUID of the dedicated server interface, in lowercase. Eligible interfaces are listed by the `ovh_vrackservices_eligible_dedicated_server_interfaces` data source",
+														},
+													},
+													CustomType: TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+														ObjectType: types.ObjectType{
+															AttrTypes: TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx),
+														},
+													},
+												},
+												CustomType:          ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+												Optional:            true,
+												Computed:            true,
+												Description:         "Dedicated server interfaces that netboot from the vRack Services, each with its private IP. This list is authoritative: an interface missing from it is unbound, and an empty list unbinds them all. Limited to 200 per subnet. Binding an interface requires the vRack Services to be attached to the vRack of the dedicated server. When omitted, the current associations are kept",
+												MarkdownDescription: "Dedicated server interfaces that netboot from the vRack Services, each with its private IP. This list is authoritative: an interface missing from it is unbound, and an empty list unbinds them all. Limited to 200 per subnet. Binding an interface requires the vRack Services to be attached to the vRack of the dedicated server. When omitted, the current associations are kept",
+											},
+											"display_name": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Optional:            true,
+												Computed:            true,
+												Description:         "Display name of the DHCP configuration. When omitted, the current one is kept",
+												MarkdownDescription: "Display name of the DHCP configuration. When omitted, the current one is kept",
+											},
+										},
+										CustomType: TargetSpecServicesServiceRangeDhcpType{
+											ObjectType: types.ObjectType{
+												AttrTypes: TargetSpecServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+											},
+										},
+										Optional:            true,
+										Computed:            true,
+										Description:         "Target specification of the DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services. Only accepted on the service range of an untagged subnet (`vlan` unset). When omitted, the current DHCP configuration of the service range is kept: it cannot be removed through Terraform",
+										MarkdownDescription: "Target specification of the DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services. Only accepted on the service range of an untagged subnet (`vlan` unset). When omitted, the current DHCP configuration of the service range is kept: it cannot be removed through Terraform",
 									},
 									"service_endpoints": schema.ListNestedAttribute{
 										NestedObject: schema.NestedAttributeObject{
@@ -1343,14 +1474,14 @@ func (v *VrackServicesCurrentStateValue) MergeWith(other *VrackServicesCurrentSt
 		v.VrackId = other.VrackId
 	}
 
-	if (v.Region.IsUnknown() || v.Region.IsNull()) && !other.Region.IsUnknown() {
-		v.Region = other.Region
+	// Services are read-only and change outside this resource: managed services, DHCP associations
+	// removed when a dedicated server leaves the vRack, IP counters.
+	if !other.Services.IsUnknown() {
+		v.Services = other.Services
 	}
 
-	if v.Services.IsUnknown() && !other.Services.IsUnknown() {
-		v.Services = other.Services
-	} else if !other.Services.IsUnknown() {
-		v.Services.MergeWith(&other.Services)
+	if (v.Region.IsUnknown() || v.Region.IsNull()) && !other.Region.IsUnknown() {
+		v.Region = other.Region
 	}
 
 	if (v.Subnets.IsUnknown() || v.Subnets.IsNull()) && !other.Subnets.IsUnknown() {
@@ -5676,6 +5807,42 @@ func (t CurrentStateServicesServiceRangeType) ValueFromObject(ctx context.Contex
 			fmt.Sprintf(`cidr expected to be ovhtypes.TfStringValue, was: %T`, cidrAttribute))
 	}
 
+	dhcpAttribute, ok := attributes["dhcp"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp is missing from object`)
+
+		return nil, diags
+	}
+
+	dhcpVal, ok := dhcpAttribute.(CurrentStateServicesServiceRangeDhcpValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp expected to be CurrentStateServicesServiceRangeDhcpValue, was: %T`, dhcpAttribute))
+	}
+
+	dhcpConfigurationStatusAttribute, ok := attributes["dhcp_configuration_status"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp_configuration_status is missing from object`)
+
+		return nil, diags
+	}
+
+	dhcpConfigurationStatusVal, ok := dhcpConfigurationStatusAttribute.(CurrentStateServicesServiceRangeDhcpConfigurationStatusValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp_configuration_status expected to be CurrentStateServicesServiceRangeDhcpConfigurationStatusValue, was: %T`, dhcpConfigurationStatusAttribute))
+	}
+
 	remainingIpsAttribute, ok := attributes["remaining_ips"]
 
 	if !ok {
@@ -5694,22 +5861,22 @@ func (t CurrentStateServicesServiceRangeType) ValueFromObject(ctx context.Contex
 			fmt.Sprintf(`remaining_ips expected to be ovhtypes.TfInt64Value, was: %T`, remainingIpsAttribute))
 	}
 
-	reservedIpsAttribute, ok := attributes["reserved_ips"]
+	remainingReservedIpsAttribute, ok := attributes["remaining_reserved_ips"]
 
 	if !ok {
 		diags.AddError(
 			"Attribute Missing",
-			`reserved_ips is missing from object`)
+			`remaining_reserved_ips is missing from object`)
 
 		return nil, diags
 	}
 
-	reservedIpsVal, ok := reservedIpsAttribute.(ovhtypes.TfInt64Value)
+	remainingReservedIpsVal, ok := remainingReservedIpsAttribute.(ovhtypes.TfInt64Value)
 
 	if !ok {
 		diags.AddError(
 			"Attribute Wrong Type",
-			fmt.Sprintf(`reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, reservedIpsAttribute))
+			fmt.Sprintf(`remaining_reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, remainingReservedIpsAttribute))
 	}
 
 	serviceEndpointsAttribute, ok := attributes["service_endpoints"]
@@ -5784,18 +5951,39 @@ func (t CurrentStateServicesServiceRangeType) ValueFromObject(ctx context.Contex
 			fmt.Sprintf(`used_ips expected to be ovhtypes.TfInt64Value, was: %T`, usedIpsAttribute))
 	}
 
+	usedReservedIpsAttribute, ok := attributes["used_reserved_ips"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`used_reserved_ips is missing from object`)
+
+		return nil, diags
+	}
+
+	usedReservedIpsVal, ok := usedReservedIpsAttribute.(ovhtypes.TfInt64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`used_reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, usedReservedIpsAttribute))
+	}
+
 	if diags.HasError() {
 		return nil, diags
 	}
 
 	return CurrentStateServicesServiceRangeValue{
 		Cidr:                                cidrVal,
+		Dhcp:                                dhcpVal,
+		DhcpConfigurationStatus:             dhcpConfigurationStatusVal,
 		RemainingIps:                        remainingIpsVal,
-		ReservedIps:                         reservedIpsVal,
+		RemainingReservedIps:                remainingReservedIpsVal,
 		ServiceEndpoints:                    serviceEndpointsVal,
 		ServiceEndpointsConfigurationStatus: serviceEndpointsConfigurationStatusVal,
 		SubnetCidr:                          subnetCidrVal,
 		UsedIps:                             usedIpsVal,
+		UsedReservedIps:                     usedReservedIpsVal,
 		state:                               attr.ValueStateKnown,
 	}, diags
 }
@@ -5881,6 +6069,42 @@ func NewCurrentStateServicesServiceRangeValue(attributeTypes map[string]attr.Typ
 			fmt.Sprintf(`cidr expected to be ovhtypes.TfStringValue, was: %T`, cidrAttribute))
 	}
 
+	dhcpAttribute, ok := attributes["dhcp"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeValueUnknown(), diags
+	}
+
+	dhcpVal, ok := dhcpAttribute.(CurrentStateServicesServiceRangeDhcpValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp expected to be CurrentStateServicesServiceRangeDhcpValue, was: %T`, dhcpAttribute))
+	}
+
+	dhcpConfigurationStatusAttribute, ok := attributes["dhcp_configuration_status"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp_configuration_status is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeValueUnknown(), diags
+	}
+
+	dhcpConfigurationStatusVal, ok := dhcpConfigurationStatusAttribute.(CurrentStateServicesServiceRangeDhcpConfigurationStatusValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp_configuration_status expected to be CurrentStateServicesServiceRangeDhcpConfigurationStatusValue, was: %T`, dhcpConfigurationStatusAttribute))
+	}
+
 	remainingIpsAttribute, ok := attributes["remaining_ips"]
 
 	if !ok {
@@ -5899,22 +6123,22 @@ func NewCurrentStateServicesServiceRangeValue(attributeTypes map[string]attr.Typ
 			fmt.Sprintf(`remaining_ips expected to be ovhtypes.TfInt64Value, was: %T`, remainingIpsAttribute))
 	}
 
-	reservedIpsAttribute, ok := attributes["reserved_ips"]
+	remainingReservedIpsAttribute, ok := attributes["remaining_reserved_ips"]
 
 	if !ok {
 		diags.AddError(
 			"Attribute Missing",
-			`reserved_ips is missing from object`)
+			`remaining_reserved_ips is missing from object`)
 
 		return NewCurrentStateServicesServiceRangeValueUnknown(), diags
 	}
 
-	reservedIpsVal, ok := reservedIpsAttribute.(ovhtypes.TfInt64Value)
+	remainingReservedIpsVal, ok := remainingReservedIpsAttribute.(ovhtypes.TfInt64Value)
 
 	if !ok {
 		diags.AddError(
 			"Attribute Wrong Type",
-			fmt.Sprintf(`reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, reservedIpsAttribute))
+			fmt.Sprintf(`remaining_reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, remainingReservedIpsAttribute))
 	}
 
 	serviceEndpointsAttribute, ok := attributes["service_endpoints"]
@@ -5989,18 +6213,39 @@ func NewCurrentStateServicesServiceRangeValue(attributeTypes map[string]attr.Typ
 			fmt.Sprintf(`used_ips expected to be ovhtypes.TfInt64Value, was: %T`, usedIpsAttribute))
 	}
 
+	usedReservedIpsAttribute, ok := attributes["used_reserved_ips"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`used_reserved_ips is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeValueUnknown(), diags
+	}
+
+	usedReservedIpsVal, ok := usedReservedIpsAttribute.(ovhtypes.TfInt64Value)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`used_reserved_ips expected to be ovhtypes.TfInt64Value, was: %T`, usedReservedIpsAttribute))
+	}
+
 	if diags.HasError() {
 		return NewCurrentStateServicesServiceRangeValueUnknown(), diags
 	}
 
 	return CurrentStateServicesServiceRangeValue{
 		Cidr:                                cidrVal,
+		Dhcp:                                dhcpVal,
+		DhcpConfigurationStatus:             dhcpConfigurationStatusVal,
 		RemainingIps:                        remainingIpsVal,
-		ReservedIps:                         reservedIpsVal,
+		RemainingReservedIps:                remainingReservedIpsVal,
 		ServiceEndpoints:                    serviceEndpointsVal,
 		ServiceEndpointsConfigurationStatus: serviceEndpointsConfigurationStatusVal,
 		SubnetCidr:                          subnetCidrVal,
 		UsedIps:                             usedIpsVal,
+		UsedReservedIps:                     usedReservedIpsVal,
 		state:                               attr.ValueStateKnown,
 	}, diags
 }
@@ -6074,12 +6319,15 @@ var _ basetypes.ObjectValuable = CurrentStateServicesServiceRangeValue{}
 
 type CurrentStateServicesServiceRangeValue struct {
 	Cidr                                ovhtypes.TfStringValue                                                            `tfsdk:"cidr" json:"cidr"`
+	Dhcp                                CurrentStateServicesServiceRangeDhcpValue                                         `tfsdk:"dhcp" json:"dhcp"`
+	DhcpConfigurationStatus             CurrentStateServicesServiceRangeDhcpConfigurationStatusValue                      `tfsdk:"dhcp_configuration_status" json:"dhcpConfigurationStatus"`
 	RemainingIps                        ovhtypes.TfInt64Value                                                             `tfsdk:"remaining_ips" json:"remainingIps"`
-	ReservedIps                         ovhtypes.TfInt64Value                                                             `tfsdk:"reserved_ips" json:"reservedIps"`
+	RemainingReservedIps                ovhtypes.TfInt64Value                                                             `tfsdk:"remaining_reserved_ips" json:"remainingReservedIps"`
 	ServiceEndpoints                    ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeServiceEndpointsValue] `tfsdk:"service_endpoints" json:"serviceEndpoints"`
 	ServiceEndpointsConfigurationStatus CurrentStateServicesServiceRangeServiceEndpointsConfigurationStatusValue          `tfsdk:"service_endpoints_configuration_status" json:"serviceEndpointsConfigurationStatus"`
 	SubnetCidr                          ovhtypes.TfStringValue                                                            `tfsdk:"subnet_cidr" json:"subnetCidr"`
 	UsedIps                             ovhtypes.TfInt64Value                                                             `tfsdk:"used_ips" json:"usedIps"`
+	UsedReservedIps                     ovhtypes.TfInt64Value                                                             `tfsdk:"used_reserved_ips" json:"usedReservedIps"`
 	state                               attr.ValueState
 }
 
@@ -6096,12 +6344,15 @@ func (v *CurrentStateServicesServiceRangeValue) UnmarshalJSON(data []byte) error
 		return err
 	}
 	v.Cidr = tmp.Cidr
+	v.Dhcp = tmp.Dhcp
+	v.DhcpConfigurationStatus = tmp.DhcpConfigurationStatus
 	v.RemainingIps = tmp.RemainingIps
-	v.ReservedIps = tmp.ReservedIps
+	v.RemainingReservedIps = tmp.RemainingReservedIps
 	v.ServiceEndpoints = tmp.ServiceEndpoints
 	v.ServiceEndpointsConfigurationStatus = tmp.ServiceEndpointsConfigurationStatus
 	v.SubnetCidr = tmp.SubnetCidr
 	v.UsedIps = tmp.UsedIps
+	v.UsedReservedIps = tmp.UsedReservedIps
 
 	v.state = attr.ValueStateKnown
 
@@ -6114,12 +6365,24 @@ func (v *CurrentStateServicesServiceRangeValue) MergeWith(other *CurrentStateSer
 		v.Cidr = other.Cidr
 	}
 
+	if v.Dhcp.IsUnknown() && !other.Dhcp.IsUnknown() {
+		v.Dhcp = other.Dhcp
+	} else if !other.Dhcp.IsUnknown() {
+		v.Dhcp.MergeWith(&other.Dhcp)
+	}
+
+	if v.DhcpConfigurationStatus.IsUnknown() && !other.DhcpConfigurationStatus.IsUnknown() {
+		v.DhcpConfigurationStatus = other.DhcpConfigurationStatus
+	} else if !other.DhcpConfigurationStatus.IsUnknown() {
+		v.DhcpConfigurationStatus.MergeWith(&other.DhcpConfigurationStatus)
+	}
+
 	if (v.RemainingIps.IsUnknown() || v.RemainingIps.IsNull()) && !other.RemainingIps.IsUnknown() {
 		v.RemainingIps = other.RemainingIps
 	}
 
-	if (v.ReservedIps.IsUnknown() || v.ReservedIps.IsNull()) && !other.ReservedIps.IsUnknown() {
-		v.ReservedIps = other.ReservedIps
+	if (v.RemainingReservedIps.IsUnknown() || v.RemainingReservedIps.IsNull()) && !other.RemainingReservedIps.IsUnknown() {
+		v.RemainingReservedIps = other.RemainingReservedIps
 	}
 
 	if (v.ServiceEndpoints.IsUnknown() || v.ServiceEndpoints.IsNull()) && !other.ServiceEndpoints.IsUnknown() {
@@ -6159,6 +6422,10 @@ func (v *CurrentStateServicesServiceRangeValue) MergeWith(other *CurrentStateSer
 		v.UsedIps = other.UsedIps
 	}
 
+	if (v.UsedReservedIps.IsUnknown() || v.UsedReservedIps.IsNull()) && !other.UsedReservedIps.IsUnknown() {
+		v.UsedReservedIps = other.UsedReservedIps
+	}
+
 	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
 		v.state = other.state
 	}
@@ -6167,23 +6434,32 @@ func (v *CurrentStateServicesServiceRangeValue) MergeWith(other *CurrentStateSer
 func (v CurrentStateServicesServiceRangeValue) Attributes() map[string]attr.Value {
 	return map[string]attr.Value{
 		"cidr":                                v.Cidr,
+		"dhcp":                                v.Dhcp,
+		"dhcpConfigurationStatus":             v.DhcpConfigurationStatus,
 		"remainingIps":                        v.RemainingIps,
-		"reservedIps":                         v.ReservedIps,
+		"remainingReservedIps":                v.RemainingReservedIps,
 		"serviceEndpoints":                    v.ServiceEndpoints,
 		"serviceEndpointsConfigurationStatus": v.ServiceEndpointsConfigurationStatus,
 		"subnetCidr":                          v.SubnetCidr,
 		"usedIps":                             v.UsedIps,
+		"usedReservedIps":                     v.UsedReservedIps,
 	}
 }
 func (v CurrentStateServicesServiceRangeValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
-	attrTypes := make(map[string]tftypes.Type, 7)
+	attrTypes := make(map[string]tftypes.Type, 10)
 
 	var val tftypes.Value
 	var err error
 
 	attrTypes["cidr"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["dhcp"] = basetypes.ObjectType{
+		AttrTypes: CurrentStateServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+	}.TerraformType(ctx)
+	attrTypes["dhcp_configuration_status"] = basetypes.ObjectType{
+		AttrTypes: CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.AttributeTypes(ctx),
+	}.TerraformType(ctx)
 	attrTypes["remaining_ips"] = basetypes.Int64Type{}.TerraformType(ctx)
-	attrTypes["reserved_ips"] = basetypes.Int64Type{}.TerraformType(ctx)
+	attrTypes["remaining_reserved_ips"] = basetypes.Int64Type{}.TerraformType(ctx)
 	attrTypes["service_endpoints"] = basetypes.ListType{
 		ElemType: CurrentStateServicesServiceRangeServiceEndpointsValue{}.Type(ctx),
 	}.TerraformType(ctx)
@@ -6192,12 +6468,13 @@ func (v CurrentStateServicesServiceRangeValue) ToTerraformValue(ctx context.Cont
 	}.TerraformType(ctx)
 	attrTypes["subnet_cidr"] = basetypes.StringType{}.TerraformType(ctx)
 	attrTypes["used_ips"] = basetypes.Int64Type{}.TerraformType(ctx)
+	attrTypes["used_reserved_ips"] = basetypes.Int64Type{}.TerraformType(ctx)
 
 	objectType := tftypes.Object{AttributeTypes: attrTypes}
 
 	switch v.state {
 	case attr.ValueStateKnown:
-		vals := make(map[string]tftypes.Value, 7)
+		vals := make(map[string]tftypes.Value, 10)
 
 		val, err = v.Cidr.ToTerraformValue(ctx)
 
@@ -6207,6 +6484,22 @@ func (v CurrentStateServicesServiceRangeValue) ToTerraformValue(ctx context.Cont
 
 		vals["cidr"] = val
 
+		val, err = v.Dhcp.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["dhcp"] = val
+
+		val, err = v.DhcpConfigurationStatus.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["dhcp_configuration_status"] = val
+
 		val, err = v.RemainingIps.ToTerraformValue(ctx)
 
 		if err != nil {
@@ -6215,13 +6508,13 @@ func (v CurrentStateServicesServiceRangeValue) ToTerraformValue(ctx context.Cont
 
 		vals["remaining_ips"] = val
 
-		val, err = v.ReservedIps.ToTerraformValue(ctx)
+		val, err = v.RemainingReservedIps.ToTerraformValue(ctx)
 
 		if err != nil {
 			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
 		}
 
-		vals["reserved_ips"] = val
+		vals["remaining_reserved_ips"] = val
 
 		val, err = v.ServiceEndpoints.ToTerraformValue(ctx)
 
@@ -6254,6 +6547,14 @@ func (v CurrentStateServicesServiceRangeValue) ToTerraformValue(ctx context.Cont
 		}
 
 		vals["used_ips"] = val
+
+		val, err = v.UsedReservedIps.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["used_reserved_ips"] = val
 
 		if err := tftypes.ValidateValue(objectType, vals); err != nil {
 			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
@@ -6294,26 +6595,40 @@ func (v CurrentStateServicesServiceRangeValue) ToObjectValue(ctx context.Context
 
 	objVal, diags := types.ObjectValue(
 		map[string]attr.Type{
-			"cidr":              ovhtypes.TfStringType{},
-			"remaining_ips":     ovhtypes.TfInt64Type{},
-			"reserved_ips":      ovhtypes.TfInt64Type{},
-			"service_endpoints": ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeServiceEndpointsValue](ctx),
+			"cidr": ovhtypes.TfStringType{},
+			"dhcp": CurrentStateServicesServiceRangeDhcpType{
+				basetypes.ObjectType{
+					AttrTypes: CurrentStateServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+				},
+			},
+			"dhcp_configuration_status": CurrentStateServicesServiceRangeDhcpConfigurationStatusType{
+				basetypes.ObjectType{
+					AttrTypes: CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.AttributeTypes(ctx),
+				},
+			},
+			"remaining_ips":          ovhtypes.TfInt64Type{},
+			"remaining_reserved_ips": ovhtypes.TfInt64Type{},
+			"service_endpoints":      ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeServiceEndpointsValue](ctx),
 			"service_endpoints_configuration_status": CurrentStateServicesServiceRangeServiceEndpointsConfigurationStatusType{
 				basetypes.ObjectType{
 					AttrTypes: CurrentStateServicesServiceRangeServiceEndpointsConfigurationStatusValue{}.AttributeTypes(ctx),
 				},
 			},
-			"subnet_cidr": ovhtypes.TfStringType{},
-			"used_ips":    ovhtypes.TfInt64Type{},
+			"subnet_cidr":       ovhtypes.TfStringType{},
+			"used_ips":          ovhtypes.TfInt64Type{},
+			"used_reserved_ips": ovhtypes.TfInt64Type{},
 		},
 		map[string]attr.Value{
 			"cidr":                                   v.Cidr,
+			"dhcp":                                   v.Dhcp,
+			"dhcp_configuration_status":              v.DhcpConfigurationStatus,
 			"remaining_ips":                          v.RemainingIps,
-			"reserved_ips":                           v.ReservedIps,
+			"remaining_reserved_ips":                 v.RemainingReservedIps,
 			"service_endpoints":                      v.ServiceEndpoints,
 			"service_endpoints_configuration_status": v.ServiceEndpointsConfigurationStatus,
 			"subnet_cidr":                            v.SubnetCidr,
 			"used_ips":                               v.UsedIps,
+			"used_reserved_ips":                      v.UsedReservedIps,
 		})
 
 	return objVal, diags
@@ -6338,11 +6653,19 @@ func (v CurrentStateServicesServiceRangeValue) Equal(o attr.Value) bool {
 		return false
 	}
 
+	if !v.Dhcp.Equal(other.Dhcp) {
+		return false
+	}
+
+	if !v.DhcpConfigurationStatus.Equal(other.DhcpConfigurationStatus) {
+		return false
+	}
+
 	if !v.RemainingIps.Equal(other.RemainingIps) {
 		return false
 	}
 
-	if !v.ReservedIps.Equal(other.ReservedIps) {
+	if !v.RemainingReservedIps.Equal(other.RemainingReservedIps) {
 		return false
 	}
 
@@ -6362,6 +6685,10 @@ func (v CurrentStateServicesServiceRangeValue) Equal(o attr.Value) bool {
 		return false
 	}
 
+	if !v.UsedReservedIps.Equal(other.UsedReservedIps) {
+		return false
+	}
+
 	return true
 }
 
@@ -6376,12 +6703,1351 @@ func (v CurrentStateServicesServiceRangeValue) Type(ctx context.Context) attr.Ty
 func (v CurrentStateServicesServiceRangeValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 	return map[string]attr.Type{
 		"cidr":                                   ovhtypes.TfStringType{},
+		"dhcp":                                   CurrentStateServicesServiceRangeDhcpValue{}.Type(ctx),
+		"dhcp_configuration_status":              CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.Type(ctx),
 		"remaining_ips":                          ovhtypes.TfInt64Type{},
-		"reserved_ips":                           ovhtypes.TfInt64Type{},
+		"remaining_reserved_ips":                 ovhtypes.TfInt64Type{},
 		"service_endpoints":                      ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeServiceEndpointsValue](ctx),
 		"service_endpoints_configuration_status": CurrentStateServicesServiceRangeServiceEndpointsConfigurationStatusValue{}.Type(ctx),
 		"subnet_cidr":                            ovhtypes.TfStringType{},
 		"used_ips":                               ovhtypes.TfInt64Type{},
+		"used_reserved_ips":                      ovhtypes.TfInt64Type{},
+	}
+}
+
+var _ basetypes.ObjectTypable = CurrentStateServicesServiceRangeDhcpType{}
+
+type CurrentStateServicesServiceRangeDhcpType struct {
+	basetypes.ObjectType
+}
+
+func (t CurrentStateServicesServiceRangeDhcpType) Equal(o attr.Type) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t CurrentStateServicesServiceRangeDhcpType) String() string {
+	return "CurrentStateServicesServiceRangeDhcpType"
+}
+
+func (t CurrentStateServicesServiceRangeDhcpType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributes := in.Attributes()
+
+	dedicatedServerInterfaceAssociationsAttribute, ok := attributes["dedicated_server_interface_associations"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dedicated_server_interface_associations is missing from object`)
+
+		return nil, diags
+	}
+
+	dedicatedServerInterfaceAssociationsVal, ok := dedicatedServerInterfaceAssociationsAttribute.(ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue])
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dedicated_server_interface_associations expected to be ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue], was: %T`, dedicatedServerInterfaceAssociationsAttribute))
+	}
+
+	displayNameAttribute, ok := attributes["display_name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`display_name is missing from object`)
+
+		return nil, diags
+	}
+
+	displayNameVal, ok := displayNameAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`display_name expected to be ovhtypes.TfStringValue, was: %T`, displayNameAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpValue{
+		DedicatedServerInterfaceAssociations: dedicatedServerInterfaceAssociationsVal,
+		DisplayName:                          displayNameVal,
+		state:                                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpValueNull() CurrentStateServicesServiceRangeDhcpValue {
+	return CurrentStateServicesServiceRangeDhcpValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpValueUnknown() CurrentStateServicesServiceRangeDhcpValue {
+	return CurrentStateServicesServiceRangeDhcpValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (CurrentStateServicesServiceRangeDhcpValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing CurrentStateServicesServiceRangeDhcpValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpValue value, a missing attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid CurrentStateServicesServiceRangeDhcpValue Attribute Type",
+				"While creating a CurrentStateServicesServiceRangeDhcpValue value, an invalid attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra CurrentStateServicesServiceRangeDhcpValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpValue value, an extra attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra CurrentStateServicesServiceRangeDhcpValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	dedicatedServerInterfaceAssociationsAttribute, ok := attributes["dedicated_server_interface_associations"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dedicated_server_interface_associations is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	dedicatedServerInterfaceAssociationsVal, ok := dedicatedServerInterfaceAssociationsAttribute.(ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue])
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dedicated_server_interface_associations expected to be ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue], was: %T`, dedicatedServerInterfaceAssociationsAttribute))
+	}
+
+	displayNameAttribute, ok := attributes["display_name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`display_name is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	displayNameVal, ok := displayNameAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`display_name expected to be ovhtypes.TfStringValue, was: %T`, displayNameAttribute))
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpValue{
+		DedicatedServerInterfaceAssociations: dedicatedServerInterfaceAssociationsVal,
+		DisplayName:                          displayNameVal,
+		state:                                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) CurrentStateServicesServiceRangeDhcpValue {
+	object, diags := NewCurrentStateServicesServiceRangeDhcpValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewCurrentStateServicesServiceRangeDhcpValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t CurrentStateServicesServiceRangeDhcpType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewCurrentStateServicesServiceRangeDhcpValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewCurrentStateServicesServiceRangeDhcpValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewCurrentStateServicesServiceRangeDhcpValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewCurrentStateServicesServiceRangeDhcpValueMust(CurrentStateServicesServiceRangeDhcpValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t CurrentStateServicesServiceRangeDhcpType) ValueType(ctx context.Context) attr.Value {
+	return CurrentStateServicesServiceRangeDhcpValue{}
+}
+
+var _ basetypes.ObjectValuable = CurrentStateServicesServiceRangeDhcpValue{}
+
+type CurrentStateServicesServiceRangeDhcpValue struct {
+	DedicatedServerInterfaceAssociations ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue] `tfsdk:"dedicated_server_interface_associations" json:"dedicatedServerInterfaceAssociations"`
+	DisplayName                          ovhtypes.TfStringValue                                                                                    `tfsdk:"display_name" json:"displayName"`
+	state                                attr.ValueState
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpValue) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		v.state = attr.ValueStateNull
+		return nil
+	}
+
+	type JsonCurrentStateServicesServiceRangeDhcpValue CurrentStateServicesServiceRangeDhcpValue
+
+	var tmp JsonCurrentStateServicesServiceRangeDhcpValue
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	v.DedicatedServerInterfaceAssociations = tmp.DedicatedServerInterfaceAssociations
+	v.DisplayName = tmp.DisplayName
+
+	v.state = attr.ValueStateKnown
+
+	return nil
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpValue) MergeWith(other *CurrentStateServicesServiceRangeDhcpValue) {
+
+	if (v.DedicatedServerInterfaceAssociations.IsUnknown() || v.DedicatedServerInterfaceAssociations.IsNull()) && !other.DedicatedServerInterfaceAssociations.IsUnknown() {
+		v.DedicatedServerInterfaceAssociations = other.DedicatedServerInterfaceAssociations
+	} else if !other.DedicatedServerInterfaceAssociations.IsUnknown() {
+		newSlice := make([]attr.Value, 0)
+		elems := v.DedicatedServerInterfaceAssociations.Elements()
+		newElems := other.DedicatedServerInterfaceAssociations.Elements()
+
+		if len(elems) != len(newElems) {
+			v.DedicatedServerInterfaceAssociations = other.DedicatedServerInterfaceAssociations
+		} else {
+			for idx, e := range elems {
+				tmp := e.(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+				tmp2 := newElems[idx].(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+				tmp.MergeWith(&tmp2)
+				newSlice = append(newSlice, tmp)
+			}
+
+			v.DedicatedServerInterfaceAssociations = ovhtypes.TfListNestedValue[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue]{
+				ListValue: basetypes.NewListValueMust(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.Type(context.Background()), newSlice),
+			}
+		}
+	}
+
+	if (v.DisplayName.IsUnknown() || v.DisplayName.IsNull()) && !other.DisplayName.IsUnknown() {
+		v.DisplayName = other.DisplayName
+	}
+
+	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
+		v.state = other.state
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) Attributes() map[string]attr.Value {
+	return map[string]attr.Value{
+		"dedicatedServerInterfaceAssociations": v.DedicatedServerInterfaceAssociations,
+		"displayName":                          v.DisplayName,
+	}
+}
+func (v CurrentStateServicesServiceRangeDhcpValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["dedicated_server_interface_associations"] = basetypes.ListType{
+		ElemType: CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.Type(ctx),
+	}.TerraformType(ctx)
+	attrTypes["display_name"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.DedicatedServerInterfaceAssociations.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["dedicated_server_interface_associations"] = val
+
+		val, err = v.DisplayName.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["display_name"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) String() string {
+	return "CurrentStateServicesServiceRangeDhcpValue"
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if v.IsNull() {
+		return types.ObjectNull(v.AttributeTypes(ctx)), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(v.AttributeTypes(ctx)), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		map[string]attr.Type{
+			"dedicated_server_interface_associations": ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+			"display_name": ovhtypes.TfStringType{},
+		},
+		map[string]attr.Value{
+			"dedicated_server_interface_associations": v.DedicatedServerInterfaceAssociations,
+			"display_name": v.DisplayName,
+		})
+
+	return objVal, diags
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) Equal(o attr.Value) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.DedicatedServerInterfaceAssociations.Equal(other.DedicatedServerInterfaceAssociations) {
+		return false
+	}
+
+	if !v.DisplayName.Equal(other.DisplayName) {
+		return false
+	}
+
+	return true
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) Type(ctx context.Context) attr.Type {
+	return CurrentStateServicesServiceRangeDhcpType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"dedicated_server_interface_associations": ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+		"display_name": ovhtypes.TfStringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{}
+
+type CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType struct {
+	basetypes.ObjectType
+}
+
+func (t CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) Equal(o attr.Type) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) String() string {
+	return "CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType"
+}
+
+func (t CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributes := in.Attributes()
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return nil, diags
+	}
+
+	ipVal, ok := ipAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be ovhtypes.TfStringValue, was: %T`, ipAttribute))
+	}
+
+	netbootAttribute, ok := attributes["netboot"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`netboot is missing from object`)
+
+		return nil, diags
+	}
+
+	netbootVal, ok := netbootAttribute.(ovhtypes.TfBoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`netboot expected to be ovhtypes.TfBoolValue, was: %T`, netbootAttribute))
+	}
+
+	uuidAttribute, ok := attributes["uuid"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`uuid is missing from object`)
+
+		return nil, diags
+	}
+
+	uuidVal, ok := uuidAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`uuid expected to be ovhtypes.TfStringValue, was: %T`, uuidAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		Ip:      ipVal,
+		Netboot: netbootVal,
+		Uuid:    uuidVal,
+		state:   attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull() CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown() CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, a missing attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Type",
+				"While creating a CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, an invalid attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, an extra attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	ipVal, ok := ipAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be ovhtypes.TfStringValue, was: %T`, ipAttribute))
+	}
+
+	netbootAttribute, ok := attributes["netboot"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`netboot is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	netbootVal, ok := netbootAttribute.(ovhtypes.TfBoolValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`netboot expected to be ovhtypes.TfBoolValue, was: %T`, netbootAttribute))
+	}
+
+	uuidAttribute, ok := attributes["uuid"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`uuid is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	uuidVal, ok := uuidAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`uuid expected to be ovhtypes.TfStringValue, was: %T`, uuidAttribute))
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		Ip:      ipVal,
+		Netboot: netbootVal,
+		Uuid:    uuidVal,
+		state:   attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	object, diags := NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueType(ctx context.Context) attr.Value {
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}
+}
+
+var _ basetypes.ObjectValuable = CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}
+
+type CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue struct {
+	Ip      ovhtypes.TfStringValue `tfsdk:"ip" json:"ip"`
+	Netboot ovhtypes.TfBoolValue   `tfsdk:"netboot" json:"netboot"`
+	Uuid    ovhtypes.TfStringValue `tfsdk:"uuid" json:"uuid"`
+	state   attr.ValueState
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		v.state = attr.ValueStateNull
+		return nil
+	}
+
+	type JsonCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+
+	var tmp JsonCurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	v.Ip = tmp.Ip
+	v.Netboot = tmp.Netboot
+	v.Uuid = tmp.Uuid
+
+	v.state = attr.ValueStateKnown
+
+	return nil
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) MergeWith(other *CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) {
+
+	if (v.Ip.IsUnknown() || v.Ip.IsNull()) && !other.Ip.IsUnknown() {
+		v.Ip = other.Ip
+	}
+
+	if (v.Netboot.IsUnknown() || v.Netboot.IsNull()) && !other.Netboot.IsUnknown() {
+		v.Netboot = other.Netboot
+	}
+
+	if (v.Uuid.IsUnknown() || v.Uuid.IsNull()) && !other.Uuid.IsUnknown() {
+		v.Uuid = other.Uuid
+	}
+
+	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
+		v.state = other.state
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Attributes() map[string]attr.Value {
+	return map[string]attr.Value{
+		"ip":      v.Ip,
+		"netboot": v.Netboot,
+		"uuid":    v.Uuid,
+	}
+}
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 3)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["ip"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["netboot"] = basetypes.BoolType{}.TerraformType(ctx)
+	attrTypes["uuid"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 3)
+
+		val, err = v.Ip.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ip"] = val
+
+		val, err = v.Netboot.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["netboot"] = val
+
+		val, err = v.Uuid.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["uuid"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) String() string {
+	return "CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue"
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if v.IsNull() {
+		return types.ObjectNull(v.AttributeTypes(ctx)), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(v.AttributeTypes(ctx)), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		map[string]attr.Type{
+			"ip":      ovhtypes.TfStringType{},
+			"netboot": ovhtypes.TfBoolType{},
+			"uuid":    ovhtypes.TfStringType{},
+		},
+		map[string]attr.Value{
+			"ip":      v.Ip,
+			"netboot": v.Netboot,
+			"uuid":    v.Uuid,
+		})
+
+	return objVal, diags
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Equal(o attr.Value) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.Ip.Equal(other.Ip) {
+		return false
+	}
+
+	if !v.Netboot.Equal(other.Netboot) {
+		return false
+	}
+
+	if !v.Uuid.Equal(other.Uuid) {
+		return false
+	}
+
+	return true
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Type(ctx context.Context) attr.Type {
+	return CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"ip":      ovhtypes.TfStringType{},
+		"netboot": ovhtypes.TfBoolType{},
+		"uuid":    ovhtypes.TfStringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = CurrentStateServicesServiceRangeDhcpConfigurationStatusType{}
+
+type CurrentStateServicesServiceRangeDhcpConfigurationStatusType struct {
+	basetypes.ObjectType
+}
+
+func (t CurrentStateServicesServiceRangeDhcpConfigurationStatusType) Equal(o attr.Type) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpConfigurationStatusType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t CurrentStateServicesServiceRangeDhcpConfigurationStatusType) String() string {
+	return "CurrentStateServicesServiceRangeDhcpConfigurationStatusType"
+}
+
+func (t CurrentStateServicesServiceRangeDhcpConfigurationStatusType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributes := in.Attributes()
+
+	reasonAttribute, ok := attributes["reason"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`reason is missing from object`)
+
+		return nil, diags
+	}
+
+	reasonVal, ok := reasonAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`reason expected to be ovhtypes.TfStringValue, was: %T`, reasonAttribute))
+	}
+
+	statusAttribute, ok := attributes["status"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`status is missing from object`)
+
+		return nil, diags
+	}
+
+	statusVal, ok := statusAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`status expected to be ovhtypes.TfStringValue, was: %T`, statusAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{
+		Reason: reasonVal,
+		Status: statusVal,
+		state:  attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueNull() CurrentStateServicesServiceRangeDhcpConfigurationStatusValue {
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown() CurrentStateServicesServiceRangeDhcpConfigurationStatusValue {
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (CurrentStateServicesServiceRangeDhcpConfigurationStatusValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpConfigurationStatusValue value, a missing attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpConfigurationStatusValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Type",
+				"While creating a CurrentStateServicesServiceRangeDhcpConfigurationStatusValue value, an invalid attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpConfigurationStatusValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Value",
+				"While creating a CurrentStateServicesServiceRangeDhcpConfigurationStatusValue value, an extra attribute value was detected. "+
+					"A CurrentStateServicesServiceRangeDhcpConfigurationStatusValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra CurrentStateServicesServiceRangeDhcpConfigurationStatusValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown(), diags
+	}
+
+	reasonAttribute, ok := attributes["reason"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`reason is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown(), diags
+	}
+
+	reasonVal, ok := reasonAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`reason expected to be ovhtypes.TfStringValue, was: %T`, reasonAttribute))
+	}
+
+	statusAttribute, ok := attributes["status"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`status is missing from object`)
+
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown(), diags
+	}
+
+	statusVal, ok := statusAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`status expected to be ovhtypes.TfStringValue, was: %T`, statusAttribute))
+	}
+
+	if diags.HasError() {
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown(), diags
+	}
+
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{
+		Reason: reasonVal,
+		Status: statusVal,
+		state:  attr.ValueStateKnown,
+	}, diags
+}
+
+func NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) CurrentStateServicesServiceRangeDhcpConfigurationStatusValue {
+	object, diags := NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t CurrentStateServicesServiceRangeDhcpConfigurationStatusType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewCurrentStateServicesServiceRangeDhcpConfigurationStatusValueMust(CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t CurrentStateServicesServiceRangeDhcpConfigurationStatusType) ValueType(ctx context.Context) attr.Value {
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}
+}
+
+var _ basetypes.ObjectValuable = CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}
+
+type CurrentStateServicesServiceRangeDhcpConfigurationStatusValue struct {
+	Reason ovhtypes.TfStringValue `tfsdk:"reason" json:"reason"`
+	Status ovhtypes.TfStringValue `tfsdk:"status" json:"status"`
+	state  attr.ValueState
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		v.state = attr.ValueStateNull
+		return nil
+	}
+
+	type JsonCurrentStateServicesServiceRangeDhcpConfigurationStatusValue CurrentStateServicesServiceRangeDhcpConfigurationStatusValue
+
+	var tmp JsonCurrentStateServicesServiceRangeDhcpConfigurationStatusValue
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	v.Reason = tmp.Reason
+	v.Status = tmp.Status
+
+	v.state = attr.ValueStateKnown
+
+	return nil
+}
+
+func (v *CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) MergeWith(other *CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) {
+
+	if (v.Reason.IsUnknown() || v.Reason.IsNull()) && !other.Reason.IsUnknown() {
+		v.Reason = other.Reason
+	}
+
+	if (v.Status.IsUnknown() || v.Status.IsNull()) && !other.Status.IsUnknown() {
+		v.Status = other.Status
+	}
+
+	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
+		v.state = other.state
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) Attributes() map[string]attr.Value {
+	return map[string]attr.Value{
+		"reason": v.Reason,
+		"status": v.Status,
+	}
+}
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["reason"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["status"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.Reason.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["reason"] = val
+
+		val, err = v.Status.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["status"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) String() string {
+	return "CurrentStateServicesServiceRangeDhcpConfigurationStatusValue"
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if v.IsNull() {
+		return types.ObjectNull(v.AttributeTypes(ctx)), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(v.AttributeTypes(ctx)), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		map[string]attr.Type{
+			"reason": ovhtypes.TfStringType{},
+			"status": ovhtypes.TfStringType{},
+		},
+		map[string]attr.Value{
+			"reason": v.Reason,
+			"status": v.Status,
+		})
+
+	return objVal, diags
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) Equal(o attr.Value) bool {
+	other, ok := o.(CurrentStateServicesServiceRangeDhcpConfigurationStatusValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.Reason.Equal(other.Reason) {
+		return false
+	}
+
+	if !v.Status.Equal(other.Status) {
+		return false
+	}
+
+	return true
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) Type(ctx context.Context) attr.Type {
+	return CurrentStateServicesServiceRangeDhcpConfigurationStatusType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v CurrentStateServicesServiceRangeDhcpConfigurationStatusValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"reason": ovhtypes.TfStringType{},
+		"status": ovhtypes.TfStringType{},
 	}
 }
 
@@ -11413,6 +13079,24 @@ func (t TargetSpecServicesServiceRangeType) ValueFromObject(ctx context.Context,
 			fmt.Sprintf(`cidr expected to be ovhtypes.TfStringValue, was: %T`, cidrAttribute))
 	}
 
+	dhcpAttribute, ok := attributes["dhcp"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp is missing from object`)
+
+		return nil, diags
+	}
+
+	dhcpVal, ok := dhcpAttribute.(TargetSpecServicesServiceRangeDhcpValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp expected to be TargetSpecServicesServiceRangeDhcpValue, was: %T`, dhcpAttribute))
+	}
+
 	serviceEndpointsAttribute, ok := attributes["service_endpoints"]
 
 	if !ok {
@@ -11455,6 +13139,7 @@ func (t TargetSpecServicesServiceRangeType) ValueFromObject(ctx context.Context,
 
 	return TargetSpecServicesServiceRangeValue{
 		Cidr:             cidrVal,
+		Dhcp:             dhcpVal,
 		ServiceEndpoints: serviceEndpointsVal,
 		SubnetCidr:       subnetCidrVal,
 		state:            attr.ValueStateKnown,
@@ -11542,6 +13227,24 @@ func NewTargetSpecServicesServiceRangeValue(attributeTypes map[string]attr.Type,
 			fmt.Sprintf(`cidr expected to be ovhtypes.TfStringValue, was: %T`, cidrAttribute))
 	}
 
+	dhcpAttribute, ok := attributes["dhcp"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dhcp is missing from object`)
+
+		return NewTargetSpecServicesServiceRangeValueUnknown(), diags
+	}
+
+	dhcpVal, ok := dhcpAttribute.(TargetSpecServicesServiceRangeDhcpValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dhcp expected to be TargetSpecServicesServiceRangeDhcpValue, was: %T`, dhcpAttribute))
+	}
+
 	serviceEndpointsAttribute, ok := attributes["service_endpoints"]
 
 	if !ok {
@@ -11584,6 +13287,7 @@ func NewTargetSpecServicesServiceRangeValue(attributeTypes map[string]attr.Type,
 
 	return TargetSpecServicesServiceRangeValue{
 		Cidr:             cidrVal,
+		Dhcp:             dhcpVal,
 		ServiceEndpoints: serviceEndpointsVal,
 		SubnetCidr:       subnetCidrVal,
 		state:            attr.ValueStateKnown,
@@ -11659,6 +13363,7 @@ var _ basetypes.ObjectValuable = TargetSpecServicesServiceRangeValue{}
 
 type TargetSpecServicesServiceRangeValue struct {
 	Cidr             ovhtypes.TfStringValue                                                          `tfsdk:"cidr" json:"cidr"`
+	Dhcp             TargetSpecServicesServiceRangeDhcpValue                                         `tfsdk:"dhcp" json:"dhcp"`
 	ServiceEndpoints ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeServiceEndpointsValue] `tfsdk:"service_endpoints" json:"serviceEndpoints"`
 	SubnetCidr       ovhtypes.TfStringValue                                                          `tfsdk:"subnet_cidr" json:"subnetCidr"`
 	state            attr.ValueState
@@ -11667,6 +13372,7 @@ type TargetSpecServicesServiceRangeValue struct {
 type TargetSpecServicesServiceRangeWritableValue struct {
 	*TargetSpecServicesServiceRangeValue `json:"-"`
 	Cidr                                 *ovhtypes.TfStringValue                                                          `json:"cidr,omitempty"`
+	Dhcp                                 *TargetSpecServicesServiceRangeDhcpWritableValue                                 `json:"dhcp,omitempty"`
 	ServiceEndpoints                     *ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeServiceEndpointsValue] `json:"serviceEndpoints,omitempty"`
 	SubnetCidr                           *ovhtypes.TfStringValue                                                          `json:"subnetCidr,omitempty"`
 }
@@ -11676,6 +13382,10 @@ func (v TargetSpecServicesServiceRangeValue) ToCreate() *TargetSpecServicesServi
 
 	if !v.Cidr.IsNull() && !v.Cidr.IsUnknown() {
 		res.Cidr = &v.Cidr
+	}
+
+	if !v.Dhcp.IsNull() && !v.Dhcp.IsUnknown() {
+		res.Dhcp = v.Dhcp.ToCreate()
 	}
 
 	if !v.ServiceEndpoints.IsNull() && !v.ServiceEndpoints.IsUnknown() {
@@ -11694,6 +13404,10 @@ func (v TargetSpecServicesServiceRangeValue) ToUpdate() *TargetSpecServicesServi
 
 	if !v.Cidr.IsNull() && !v.Cidr.IsUnknown() {
 		res.Cidr = &v.Cidr
+	}
+
+	if !v.Dhcp.IsNull() && !v.Dhcp.IsUnknown() {
+		res.Dhcp = v.Dhcp.ToUpdate()
 	}
 
 	if !v.ServiceEndpoints.IsNull() && !v.ServiceEndpoints.IsUnknown() {
@@ -11720,6 +13434,7 @@ func (v *TargetSpecServicesServiceRangeValue) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	v.Cidr = tmp.Cidr
+	v.Dhcp = tmp.Dhcp
 	v.ServiceEndpoints = tmp.ServiceEndpoints
 	v.SubnetCidr = tmp.SubnetCidr
 
@@ -11732,6 +13447,12 @@ func (v *TargetSpecServicesServiceRangeValue) MergeWith(other *TargetSpecService
 
 	if (v.Cidr.IsUnknown() || v.Cidr.IsNull()) && !other.Cidr.IsUnknown() {
 		v.Cidr = other.Cidr
+	}
+
+	if v.Dhcp.IsUnknown() && !other.Dhcp.IsUnknown() {
+		v.Dhcp = other.Dhcp
+	} else if !other.Dhcp.IsUnknown() {
+		v.Dhcp.MergeWith(&other.Dhcp)
 	}
 
 	if (v.ServiceEndpoints.IsUnknown() || v.ServiceEndpoints.IsNull()) && !other.ServiceEndpoints.IsUnknown() {
@@ -11769,17 +13490,21 @@ func (v *TargetSpecServicesServiceRangeValue) MergeWith(other *TargetSpecService
 func (v TargetSpecServicesServiceRangeValue) Attributes() map[string]attr.Value {
 	return map[string]attr.Value{
 		"cidr":             v.Cidr,
+		"dhcp":             v.Dhcp,
 		"serviceEndpoints": v.ServiceEndpoints,
 		"subnetCidr":       v.SubnetCidr,
 	}
 }
 func (v TargetSpecServicesServiceRangeValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
-	attrTypes := make(map[string]tftypes.Type, 3)
+	attrTypes := make(map[string]tftypes.Type, 4)
 
 	var val tftypes.Value
 	var err error
 
 	attrTypes["cidr"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["dhcp"] = basetypes.ObjectType{
+		AttrTypes: TargetSpecServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+	}.TerraformType(ctx)
 	attrTypes["service_endpoints"] = basetypes.ListType{
 		ElemType: TargetSpecServicesServiceRangeServiceEndpointsValue{}.Type(ctx),
 	}.TerraformType(ctx)
@@ -11789,7 +13514,7 @@ func (v TargetSpecServicesServiceRangeValue) ToTerraformValue(ctx context.Contex
 
 	switch v.state {
 	case attr.ValueStateKnown:
-		vals := make(map[string]tftypes.Value, 3)
+		vals := make(map[string]tftypes.Value, 4)
 
 		val, err = v.Cidr.ToTerraformValue(ctx)
 
@@ -11798,6 +13523,14 @@ func (v TargetSpecServicesServiceRangeValue) ToTerraformValue(ctx context.Contex
 		}
 
 		vals["cidr"] = val
+
+		val, err = v.Dhcp.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["dhcp"] = val
 
 		val, err = v.ServiceEndpoints.ToTerraformValue(ctx)
 
@@ -11854,12 +13587,18 @@ func (v TargetSpecServicesServiceRangeValue) ToObjectValue(ctx context.Context) 
 
 	objVal, diags := types.ObjectValue(
 		map[string]attr.Type{
-			"cidr":              ovhtypes.TfStringType{},
+			"cidr": ovhtypes.TfStringType{},
+			"dhcp": TargetSpecServicesServiceRangeDhcpType{
+				basetypes.ObjectType{
+					AttrTypes: TargetSpecServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+				},
+			},
 			"service_endpoints": ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeServiceEndpointsValue](ctx),
 			"subnet_cidr":       ovhtypes.TfStringType{},
 		},
 		map[string]attr.Value{
 			"cidr":              v.Cidr,
+			"dhcp":              v.Dhcp,
 			"service_endpoints": v.ServiceEndpoints,
 			"subnet_cidr":       v.SubnetCidr,
 		})
@@ -11886,6 +13625,10 @@ func (v TargetSpecServicesServiceRangeValue) Equal(o attr.Value) bool {
 		return false
 	}
 
+	if !v.Dhcp.Equal(other.Dhcp) {
+		return false
+	}
+
 	if !v.ServiceEndpoints.Equal(other.ServiceEndpoints) {
 		return false
 	}
@@ -11908,8 +13651,934 @@ func (v TargetSpecServicesServiceRangeValue) Type(ctx context.Context) attr.Type
 func (v TargetSpecServicesServiceRangeValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
 	return map[string]attr.Type{
 		"cidr":              ovhtypes.TfStringType{},
+		"dhcp":              TargetSpecServicesServiceRangeDhcpValue{}.Type(ctx),
 		"service_endpoints": ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeServiceEndpointsValue](ctx),
 		"subnet_cidr":       ovhtypes.TfStringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = TargetSpecServicesServiceRangeDhcpType{}
+
+type TargetSpecServicesServiceRangeDhcpType struct {
+	basetypes.ObjectType
+}
+
+func (t TargetSpecServicesServiceRangeDhcpType) Equal(o attr.Type) bool {
+	other, ok := o.(TargetSpecServicesServiceRangeDhcpType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t TargetSpecServicesServiceRangeDhcpType) String() string {
+	return "TargetSpecServicesServiceRangeDhcpType"
+}
+
+func (t TargetSpecServicesServiceRangeDhcpType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributes := in.Attributes()
+
+	dedicatedServerInterfaceAssociationsAttribute, ok := attributes["dedicated_server_interface_associations"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dedicated_server_interface_associations is missing from object`)
+
+		return nil, diags
+	}
+
+	dedicatedServerInterfaceAssociationsVal, ok := dedicatedServerInterfaceAssociationsAttribute.(ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue])
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dedicated_server_interface_associations expected to be ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue], was: %T`, dedicatedServerInterfaceAssociationsAttribute))
+	}
+
+	displayNameAttribute, ok := attributes["display_name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`display_name is missing from object`)
+
+		return nil, diags
+	}
+
+	displayNameVal, ok := displayNameAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`display_name expected to be ovhtypes.TfStringValue, was: %T`, displayNameAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return TargetSpecServicesServiceRangeDhcpValue{
+		DedicatedServerInterfaceAssociations: dedicatedServerInterfaceAssociationsVal,
+		DisplayName:                          displayNameVal,
+		state:                                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewTargetSpecServicesServiceRangeDhcpValueNull() TargetSpecServicesServiceRangeDhcpValue {
+	return TargetSpecServicesServiceRangeDhcpValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewTargetSpecServicesServiceRangeDhcpValueUnknown() TargetSpecServicesServiceRangeDhcpValue {
+	return TargetSpecServicesServiceRangeDhcpValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewTargetSpecServicesServiceRangeDhcpValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (TargetSpecServicesServiceRangeDhcpValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing TargetSpecServicesServiceRangeDhcpValue Attribute Value",
+				"While creating a TargetSpecServicesServiceRangeDhcpValue value, a missing attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid TargetSpecServicesServiceRangeDhcpValue Attribute Type",
+				"While creating a TargetSpecServicesServiceRangeDhcpValue value, an invalid attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra TargetSpecServicesServiceRangeDhcpValue Attribute Value",
+				"While creating a TargetSpecServicesServiceRangeDhcpValue value, an extra attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra TargetSpecServicesServiceRangeDhcpValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewTargetSpecServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	dedicatedServerInterfaceAssociationsAttribute, ok := attributes["dedicated_server_interface_associations"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`dedicated_server_interface_associations is missing from object`)
+
+		return NewTargetSpecServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	dedicatedServerInterfaceAssociationsVal, ok := dedicatedServerInterfaceAssociationsAttribute.(ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue])
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`dedicated_server_interface_associations expected to be ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue], was: %T`, dedicatedServerInterfaceAssociationsAttribute))
+	}
+
+	displayNameAttribute, ok := attributes["display_name"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`display_name is missing from object`)
+
+		return NewTargetSpecServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	displayNameVal, ok := displayNameAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`display_name expected to be ovhtypes.TfStringValue, was: %T`, displayNameAttribute))
+	}
+
+	if diags.HasError() {
+		return NewTargetSpecServicesServiceRangeDhcpValueUnknown(), diags
+	}
+
+	return TargetSpecServicesServiceRangeDhcpValue{
+		DedicatedServerInterfaceAssociations: dedicatedServerInterfaceAssociationsVal,
+		DisplayName:                          displayNameVal,
+		state:                                attr.ValueStateKnown,
+	}, diags
+}
+
+func NewTargetSpecServicesServiceRangeDhcpValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) TargetSpecServicesServiceRangeDhcpValue {
+	object, diags := NewTargetSpecServicesServiceRangeDhcpValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewTargetSpecServicesServiceRangeDhcpValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t TargetSpecServicesServiceRangeDhcpType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewTargetSpecServicesServiceRangeDhcpValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewTargetSpecServicesServiceRangeDhcpValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewTargetSpecServicesServiceRangeDhcpValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewTargetSpecServicesServiceRangeDhcpValueMust(TargetSpecServicesServiceRangeDhcpValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t TargetSpecServicesServiceRangeDhcpType) ValueType(ctx context.Context) attr.Value {
+	return TargetSpecServicesServiceRangeDhcpValue{}
+}
+
+var _ basetypes.ObjectValuable = TargetSpecServicesServiceRangeDhcpValue{}
+
+type TargetSpecServicesServiceRangeDhcpValue struct {
+	DedicatedServerInterfaceAssociations ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue] `tfsdk:"dedicated_server_interface_associations" json:"dedicatedServerInterfaceAssociations"`
+	DisplayName                          ovhtypes.TfStringValue                                                                                  `tfsdk:"display_name" json:"displayName"`
+	state                                attr.ValueState
+}
+
+type TargetSpecServicesServiceRangeDhcpWritableValue struct {
+	*TargetSpecServicesServiceRangeDhcpValue `json:"-"`
+	DedicatedServerInterfaceAssociations     *ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue] `json:"dedicatedServerInterfaceAssociations,omitempty"`
+	DisplayName                              *ovhtypes.TfStringValue                                                                                  `json:"displayName,omitempty"`
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) ToCreate() *TargetSpecServicesServiceRangeDhcpWritableValue {
+	res := &TargetSpecServicesServiceRangeDhcpWritableValue{}
+
+	if !v.DedicatedServerInterfaceAssociations.IsNull() && !v.DedicatedServerInterfaceAssociations.IsUnknown() {
+		res.DedicatedServerInterfaceAssociations = &v.DedicatedServerInterfaceAssociations
+	}
+
+	if !v.DisplayName.IsNull() && !v.DisplayName.IsUnknown() {
+		res.DisplayName = &v.DisplayName
+	}
+
+	return res
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) ToUpdate() *TargetSpecServicesServiceRangeDhcpWritableValue {
+	res := &TargetSpecServicesServiceRangeDhcpWritableValue{}
+
+	if !v.DedicatedServerInterfaceAssociations.IsNull() && !v.DedicatedServerInterfaceAssociations.IsUnknown() {
+		res.DedicatedServerInterfaceAssociations = &v.DedicatedServerInterfaceAssociations
+	}
+
+	if !v.DisplayName.IsNull() && !v.DisplayName.IsUnknown() {
+		res.DisplayName = &v.DisplayName
+	}
+
+	return res
+}
+
+func (v *TargetSpecServicesServiceRangeDhcpValue) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		v.state = attr.ValueStateNull
+		return nil
+	}
+
+	type JsonTargetSpecServicesServiceRangeDhcpValue TargetSpecServicesServiceRangeDhcpValue
+
+	var tmp JsonTargetSpecServicesServiceRangeDhcpValue
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	v.DedicatedServerInterfaceAssociations = tmp.DedicatedServerInterfaceAssociations
+	v.DisplayName = tmp.DisplayName
+
+	v.state = attr.ValueStateKnown
+
+	return nil
+}
+
+func (v *TargetSpecServicesServiceRangeDhcpValue) MergeWith(other *TargetSpecServicesServiceRangeDhcpValue) {
+
+	if (v.DedicatedServerInterfaceAssociations.IsUnknown() || v.DedicatedServerInterfaceAssociations.IsNull()) && !other.DedicatedServerInterfaceAssociations.IsUnknown() {
+		v.DedicatedServerInterfaceAssociations = other.DedicatedServerInterfaceAssociations
+	} else if !other.DedicatedServerInterfaceAssociations.IsUnknown() {
+		newSlice := make([]attr.Value, 0)
+		elems := v.DedicatedServerInterfaceAssociations.Elements()
+		newElems := other.DedicatedServerInterfaceAssociations.Elements()
+
+		if len(elems) != len(newElems) {
+			v.DedicatedServerInterfaceAssociations = other.DedicatedServerInterfaceAssociations
+		} else {
+			for idx, e := range elems {
+				tmp := e.(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+				tmp2 := newElems[idx].(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+				tmp.MergeWith(&tmp2)
+				newSlice = append(newSlice, tmp)
+			}
+
+			v.DedicatedServerInterfaceAssociations = ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue]{
+				ListValue: basetypes.NewListValueMust(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.Type(context.Background()), newSlice),
+			}
+		}
+	}
+
+	if (v.DisplayName.IsUnknown() || v.DisplayName.IsNull()) && !other.DisplayName.IsUnknown() {
+		v.DisplayName = other.DisplayName
+	}
+
+	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
+		v.state = other.state
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) Attributes() map[string]attr.Value {
+	return map[string]attr.Value{
+		"dedicatedServerInterfaceAssociations": v.DedicatedServerInterfaceAssociations,
+		"displayName":                          v.DisplayName,
+	}
+}
+func (v TargetSpecServicesServiceRangeDhcpValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["dedicated_server_interface_associations"] = basetypes.ListType{
+		ElemType: TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.Type(ctx),
+	}.TerraformType(ctx)
+	attrTypes["display_name"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.DedicatedServerInterfaceAssociations.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["dedicated_server_interface_associations"] = val
+
+		val, err = v.DisplayName.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["display_name"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) String() string {
+	return "TargetSpecServicesServiceRangeDhcpValue"
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if v.IsNull() {
+		return types.ObjectNull(v.AttributeTypes(ctx)), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(v.AttributeTypes(ctx)), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		map[string]attr.Type{
+			"dedicated_server_interface_associations": ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+			"display_name": ovhtypes.TfStringType{},
+		},
+		map[string]attr.Value{
+			"dedicated_server_interface_associations": v.DedicatedServerInterfaceAssociations,
+			"display_name": v.DisplayName,
+		})
+
+	return objVal, diags
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) Equal(o attr.Value) bool {
+	other, ok := o.(TargetSpecServicesServiceRangeDhcpValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.DedicatedServerInterfaceAssociations.Equal(other.DedicatedServerInterfaceAssociations) {
+		return false
+	}
+
+	if !v.DisplayName.Equal(other.DisplayName) {
+		return false
+	}
+
+	return true
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) Type(ctx context.Context) attr.Type {
+	return TargetSpecServicesServiceRangeDhcpType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"dedicated_server_interface_associations": ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+		"display_name": ovhtypes.TfStringType{},
+	}
+}
+
+var _ basetypes.ObjectTypable = TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{}
+
+type TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType struct {
+	basetypes.ObjectType
+}
+
+func (t TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) Equal(o attr.Type) bool {
+	other, ok := o.(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType)
+
+	if !ok {
+		return false
+	}
+
+	return t.ObjectType.Equal(other.ObjectType)
+}
+
+func (t TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) String() string {
+	return "TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType"
+}
+
+func (t TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueFromObject(ctx context.Context, in basetypes.ObjectValue) (basetypes.ObjectValuable, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	attributes := in.Attributes()
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return nil, diags
+	}
+
+	ipVal, ok := ipAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be ovhtypes.TfStringValue, was: %T`, ipAttribute))
+	}
+
+	uuidAttribute, ok := attributes["uuid"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`uuid is missing from object`)
+
+		return nil, diags
+	}
+
+	uuidVal, ok := uuidAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`uuid expected to be ovhtypes.TfStringValue, was: %T`, uuidAttribute))
+	}
+
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		Ip:    ipVal,
+		Uuid:  uuidVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull() TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		state: attr.ValueStateNull,
+	}
+}
+
+func NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown() TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		state: attr.ValueStateUnknown,
+	}
+}
+
+func NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) (TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	// Reference: https://github.com/hashicorp/terraform-plugin-framework/issues/521
+	ctx := context.Background()
+
+	for name, attributeType := range attributeTypes {
+		attribute, ok := attributes[name]
+
+		if !ok {
+			diags.AddError(
+				"Missing TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Value",
+				"While creating a TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, a missing attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must contain values for all attributes, even if null or unknown. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Expected Type: %s", name, attributeType.String()),
+			)
+
+			continue
+		}
+
+		if !attributeType.Equal(attribute.Type(ctx)) {
+			diags.AddError(
+				"Invalid TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Type",
+				"While creating a TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, an invalid attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must use a matching attribute type for the value. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Expected Type: %s\n", name, attributeType.String())+
+					fmt.Sprintf("TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name (%s) Given Type: %s", name, attribute.Type(ctx)),
+			)
+		}
+	}
+
+	for name := range attributes {
+		_, ok := attributeTypes[name]
+
+		if !ok {
+			diags.AddError(
+				"Extra TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Value",
+				"While creating a TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue value, an extra attribute value was detected. "+
+					"A TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue must not contain values beyond the expected attribute types. "+
+					"This is always an issue with the provider and should be reported to the provider developers.\n\n"+
+					fmt.Sprintf("Extra TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue Attribute Name: %s", name),
+			)
+		}
+	}
+
+	if diags.HasError() {
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	ipAttribute, ok := attributes["ip"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`ip is missing from object`)
+
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	ipVal, ok := ipAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`ip expected to be ovhtypes.TfStringValue, was: %T`, ipAttribute))
+	}
+
+	uuidAttribute, ok := attributes["uuid"]
+
+	if !ok {
+		diags.AddError(
+			"Attribute Missing",
+			`uuid is missing from object`)
+
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	uuidVal, ok := uuidAttribute.(ovhtypes.TfStringValue)
+
+	if !ok {
+		diags.AddError(
+			"Attribute Wrong Type",
+			fmt.Sprintf(`uuid expected to be ovhtypes.TfStringValue, was: %T`, uuidAttribute))
+	}
+
+	if diags.HasError() {
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), diags
+	}
+
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{
+		Ip:    ipVal,
+		Uuid:  uuidVal,
+		state: attr.ValueStateKnown,
+	}, diags
+}
+
+func NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust(attributeTypes map[string]attr.Type, attributes map[string]attr.Value) TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue {
+	object, diags := NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue(attributeTypes, attributes)
+
+	if diags.HasError() {
+		// This could potentially be added to the diag package.
+		diagsStrings := make([]string, 0, len(diags))
+
+		for _, diagnostic := range diags {
+			diagsStrings = append(diagsStrings, fmt.Sprintf(
+				"%s | %s | %s",
+				diagnostic.Severity(),
+				diagnostic.Summary(),
+				diagnostic.Detail()))
+		}
+
+		panic("NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust received error(s): " + strings.Join(diagsStrings, "\n"))
+	}
+
+	return object
+}
+
+func (t TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueFromTerraform(ctx context.Context, in tftypes.Value) (attr.Value, error) {
+	if in.Type() == nil {
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull(), nil
+	}
+
+	if !in.Type().Equal(t.TerraformType(ctx)) {
+		return nil, fmt.Errorf("expected %s, got %s", t.TerraformType(ctx), in.Type())
+	}
+
+	if !in.IsKnown() {
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueUnknown(), nil
+	}
+
+	if in.IsNull() {
+		return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueNull(), nil
+	}
+
+	attributes := map[string]attr.Value{}
+
+	val := map[string]tftypes.Value{}
+
+	err := in.As(&val)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for k, v := range val {
+		a, err := t.AttrTypes[k].ValueFromTerraform(ctx, v)
+
+		if err != nil {
+			return nil, err
+		}
+
+		attributes[k] = a
+	}
+
+	return NewTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValueMust(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx), attributes), nil
+}
+
+func (t TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType) ValueType(ctx context.Context) attr.Value {
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}
+}
+
+var _ basetypes.ObjectValuable = TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}
+
+type TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue struct {
+	Ip    ovhtypes.TfStringValue `tfsdk:"ip" json:"ip"`
+	Uuid  ovhtypes.TfStringValue `tfsdk:"uuid" json:"uuid"`
+	state attr.ValueState
+}
+
+type TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsWritableValue struct {
+	*TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue `json:"-"`
+	Ip                                                                           *ovhtypes.TfStringValue `json:"ip,omitempty"`
+	Uuid                                                                         *ovhtypes.TfStringValue `json:"uuid,omitempty"`
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToCreate() *TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsWritableValue {
+	res := &TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsWritableValue{}
+
+	if !v.Ip.IsNull() && !v.Ip.IsUnknown() {
+		res.Ip = &v.Ip
+	}
+
+	if !v.Uuid.IsNull() && !v.Uuid.IsUnknown() {
+		res.Uuid = &v.Uuid
+	}
+
+	return res
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToUpdate() *TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsWritableValue {
+	res := &TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsWritableValue{}
+
+	if !v.Ip.IsNull() && !v.Ip.IsUnknown() {
+		res.Ip = &v.Ip
+	}
+
+	if !v.Uuid.IsNull() && !v.Uuid.IsUnknown() {
+		res.Uuid = &v.Uuid
+	}
+
+	return res
+}
+
+func (v *TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		v.state = attr.ValueStateNull
+		return nil
+	}
+
+	type JsonTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+
+	var tmp JsonTargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	v.Ip = tmp.Ip
+	v.Uuid = tmp.Uuid
+
+	v.state = attr.ValueStateKnown
+
+	return nil
+}
+
+func (v *TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) MergeWith(other *TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) {
+
+	if (v.Ip.IsUnknown() || v.Ip.IsNull()) && !other.Ip.IsUnknown() {
+		v.Ip = other.Ip
+	}
+
+	if (v.Uuid.IsUnknown() || v.Uuid.IsNull()) && !other.Uuid.IsUnknown() {
+		v.Uuid = other.Uuid
+	}
+
+	if (v.state == attr.ValueStateUnknown || v.state == attr.ValueStateNull) && other.state != attr.ValueStateUnknown {
+		v.state = other.state
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Attributes() map[string]attr.Value {
+	return map[string]attr.Value{
+		"ip":   v.Ip,
+		"uuid": v.Uuid,
+	}
+}
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToTerraformValue(ctx context.Context) (tftypes.Value, error) {
+	attrTypes := make(map[string]tftypes.Type, 2)
+
+	var val tftypes.Value
+	var err error
+
+	attrTypes["ip"] = basetypes.StringType{}.TerraformType(ctx)
+	attrTypes["uuid"] = basetypes.StringType{}.TerraformType(ctx)
+
+	objectType := tftypes.Object{AttributeTypes: attrTypes}
+
+	switch v.state {
+	case attr.ValueStateKnown:
+		vals := make(map[string]tftypes.Value, 2)
+
+		val, err = v.Ip.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["ip"] = val
+
+		val, err = v.Uuid.ToTerraformValue(ctx)
+
+		if err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		vals["uuid"] = val
+
+		if err := tftypes.ValidateValue(objectType, vals); err != nil {
+			return tftypes.NewValue(objectType, tftypes.UnknownValue), err
+		}
+
+		return tftypes.NewValue(objectType, vals), nil
+	case attr.ValueStateNull:
+		return tftypes.NewValue(objectType, nil), nil
+	case attr.ValueStateUnknown:
+		return tftypes.NewValue(objectType, tftypes.UnknownValue), nil
+	default:
+		panic(fmt.Sprintf("unhandled Object state in ToTerraformValue: %s", v.state))
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) IsNull() bool {
+	return v.state == attr.ValueStateNull
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) IsUnknown() bool {
+	return v.state == attr.ValueStateUnknown
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) String() string {
+	return "TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue"
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) ToObjectValue(ctx context.Context) (basetypes.ObjectValue, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	if v.IsNull() {
+		return types.ObjectNull(v.AttributeTypes(ctx)), diags
+	}
+
+	if v.IsUnknown() {
+		return types.ObjectUnknown(v.AttributeTypes(ctx)), diags
+	}
+
+	objVal, diags := types.ObjectValue(
+		map[string]attr.Type{
+			"ip":   ovhtypes.TfStringType{},
+			"uuid": ovhtypes.TfStringType{},
+		},
+		map[string]attr.Value{
+			"ip":   v.Ip,
+			"uuid": v.Uuid,
+		})
+
+	return objVal, diags
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Equal(o attr.Value) bool {
+	other, ok := o.(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue)
+
+	if !ok {
+		return false
+	}
+
+	if v.state != other.state {
+		return false
+	}
+
+	if v.state != attr.ValueStateKnown {
+		return true
+	}
+
+	if !v.Ip.Equal(other.Ip) {
+		return false
+	}
+
+	if !v.Uuid.Equal(other.Uuid) {
+		return false
+	}
+
+	return true
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) Type(ctx context.Context) attr.Type {
+	return TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+		basetypes.ObjectType{
+			AttrTypes: v.AttributeTypes(ctx),
+		},
+	}
+}
+
+func (v TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue) AttributeTypes(ctx context.Context) map[string]attr.Type {
+	return map[string]attr.Type{
+		"ip":   ovhtypes.TfStringType{},
+		"uuid": ovhtypes.TfStringType{},
 	}
 }
 

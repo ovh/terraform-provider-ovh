@@ -2,14 +2,17 @@ package ovh
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -120,6 +123,7 @@ func (r *vrackServicesResource) Create(ctx context.Context, req resource.CreateR
 	// Update resource
 	updateData := data.ToUpdate()
 	updateData.TargetSpec.Bgp = bgpTargetSpecToUpdate(data.TargetSpec.Bgp, &createdData)
+	setDhcpTargetSpecToUpdate(updateData, data.TargetSpec.Services, &createdData)
 	if err := r.config.OVHClient.Put(endpoint, updateData, nil); err != nil {
 		resp.Diagnostics.AddError(
 			fmt.Sprintf("Error calling Put %s", endpoint),
@@ -169,13 +173,7 @@ func (r *vrackServicesResource) Read(ctx context.Context, req resource.ReadReque
 		return
 	}
 
-	data.MergeWith(&responseData, true)
-
-	// targetSpec.bgp only changes outside Terraform through the BGP option lifecycle (delivery,
-	// termination), so the remote one is always right.
-	if !data.TargetSpec.IsNull() && !data.TargetSpec.IsUnknown() && !responseData.TargetSpec.Bgp.IsUnknown() {
-		data.TargetSpec.Bgp = responseData.TargetSpec.Bgp
-	}
+	refreshVrackServicesState(&data, &responseData)
 
 	// Save updated data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -231,6 +229,7 @@ func (r *vrackServicesResource) Update(ctx context.Context, req resource.UpdateR
 		updateData := planData.ToUpdate()
 		updateData.Checksum = &checksum
 		updateData.TargetSpec.Bgp = bgpTargetSpecToUpdate(planData.TargetSpec.Bgp, &currentData)
+		setDhcpTargetSpecToUpdate(updateData, planData.TargetSpec.Services, &currentData)
 		if err := r.config.OVHClient.Put(endpoint, updateData, nil); err != nil {
 			resp.Diagnostics.AddError(
 				fmt.Sprintf("Error calling Put %s", endpoint),
@@ -253,6 +252,14 @@ func (r *vrackServicesResource) Update(ctx context.Context, req resource.UpdateR
 	}
 
 	responseData.MergeWith(&planData, false)
+
+	// The API does not guarantee the order of the DHCP associations: follow the planned one
+	if !responseData.TargetSpec.IsNull() && !responseData.TargetSpec.IsUnknown() {
+		responseData.TargetSpec.Services.ServiceRange = reorderDhcpAssociations(
+			responseData.TargetSpec.Services.ServiceRange,
+			planData.TargetSpec.Services.ServiceRange,
+		)
+	}
 
 	// Save updated data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
@@ -405,4 +412,242 @@ func bgpTargetSpecToUpdate(planned TargetSpecBgpValue, remote *VrackServicesMode
 	}
 
 	return planned.ToUpdate()
+}
+
+// refreshVrackServicesState updates the prior state read by Terraform with the remote vRack Services.
+func refreshVrackServicesState(data, responseData *VrackServicesModel) {
+	priorServiceRanges := data.TargetSpec.Services.ServiceRange
+
+	data.MergeWith(responseData, true)
+
+	// targetSpec.services.serviceRange[].dhcp changes outside Terraform when a dedicated server
+	// leaves the vRack: the remote one is stored, in the order of the prior state, so that a
+	// configured association removed by the API shows as a change to apply.
+	if !data.TargetSpec.IsNull() && !data.TargetSpec.IsUnknown() {
+		data.TargetSpec.Services.ServiceRange = reorderDhcpAssociations(
+			dhcpTargetSpecFromRemote(data.TargetSpec.Services.ServiceRange, responseData),
+			priorServiceRanges,
+		)
+	}
+
+	// targetSpec.bgp only changes outside Terraform through the BGP option lifecycle (delivery,
+	// termination), so the remote one is always right.
+	if !data.TargetSpec.IsNull() && !data.TargetSpec.IsUnknown() && !responseData.TargetSpec.Bgp.IsUnknown() {
+		data.TargetSpec.Bgp = responseData.TargetSpec.Bgp
+	}
+}
+
+// MarshalJSON sends a null or unknown DHCP target specification as null.
+// Service ranges are sent as is, not through ToUpdate: without it, such a value would be sent as
+// an object whose fields are all null, which the API rejects.
+func (v TargetSpecServicesServiceRangeDhcpValue) MarshalJSON() ([]byte, error) {
+	if v.IsNull() || v.IsUnknown() {
+		return []byte("null"), nil
+	}
+
+	type jsonValue TargetSpecServicesServiceRangeDhcpValue
+
+	return json.Marshal(jsonValue(v))
+}
+
+// MarshalJSON marshals the writable fields only.
+// Without it, the MarshalJSON of TargetSpecServicesServiceRangeDhcpValue would be promoted through
+// the embedded pointer, which is nil, and marshalling would panic.
+func (v TargetSpecServicesServiceRangeDhcpWritableValue) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		DedicatedServerInterfaceAssociations *ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue] `json:"dedicatedServerInterfaceAssociations,omitempty"`
+		DisplayName                          *ovhtypes.TfStringValue                                                                                  `json:"displayName,omitempty"`
+	}{
+		DedicatedServerInterfaceAssociations: v.DedicatedServerInterfaceAssociations,
+		DisplayName:                          v.DisplayName,
+	})
+}
+
+// vrackServicesServiceRangeKey identifies a service range of a target specification.
+// A service range whose CIDR or subnet changes is deleted and created again by the API.
+type vrackServicesServiceRangeKey struct {
+	cidr       string
+	subnetCidr string
+}
+
+func newVrackServicesServiceRangeKey(serviceRange TargetSpecServicesServiceRangeValue) vrackServicesServiceRangeKey {
+	return vrackServicesServiceRangeKey{
+		cidr:       serviceRange.Cidr.ValueString(),
+		subnetCidr: serviceRange.SubnetCidr.ValueString(),
+	}
+}
+
+func vrackServicesServiceRanges(serviceRanges ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]) []TargetSpecServicesServiceRangeValue {
+	if serviceRanges.IsNull() || serviceRanges.IsUnknown() {
+		return nil
+	}
+
+	elems := serviceRanges.Elements()
+	res := make([]TargetSpecServicesServiceRangeValue, 0, len(elems))
+	for _, elem := range elems {
+		res = append(res, elem.(TargetSpecServicesServiceRangeValue))
+	}
+
+	return res
+}
+
+func newVrackServicesServiceRangeList(serviceRanges []TargetSpecServicesServiceRangeValue) ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue] {
+	elems := make([]attr.Value, 0, len(serviceRanges))
+	for _, serviceRange := range serviceRanges {
+		elems = append(elems, serviceRange)
+	}
+
+	return ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]{
+		ListValue: basetypes.NewListValueMust(TargetSpecServicesServiceRangeValue{}.Type(context.Background()), elems),
+	}
+}
+
+// remoteDhcpTargetSpecs returns the targetSpec DHCP of the remote vRack Services, by service range.
+func remoteDhcpTargetSpecs(remote *VrackServicesModel) map[vrackServicesServiceRangeKey]TargetSpecServicesServiceRangeDhcpValue {
+	res := make(map[vrackServicesServiceRangeKey]TargetSpecServicesServiceRangeDhcpValue)
+	for _, serviceRange := range vrackServicesServiceRanges(remote.TargetSpec.Services.ServiceRange) {
+		if !serviceRange.Dhcp.IsNull() && !serviceRange.Dhcp.IsUnknown() {
+			res[newVrackServicesServiceRangeKey(serviceRange)] = serviceRange.Dhcp
+		}
+	}
+
+	return res
+}
+
+// dhcpTargetSpecToUpdate returns the targetSpec.services.serviceRange to send, given the remote
+// vRack Services, or nil when the planned one is not set:
+//   - the API removes the DHCP configuration of a service range sent without dhcp, so an unset
+//     dhcp keeps the remote one;
+//   - an unset (computed) display_name or association list of a configured dhcp keeps its remote
+//     value.
+//
+// The attributes of dhcp are all computed on purpose: Terraform plans the removal of an optional
+// and computed attribute taken out of the configuration when its prior value holds attributes
+// that are not computed, which would show a change on every plan.
+func dhcpTargetSpecToUpdate(planned TargetSpecServicesValue, remote *VrackServicesModel) *ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue] {
+	if planned.IsNull() || planned.IsUnknown() || planned.ServiceRange.IsNull() || planned.ServiceRange.IsUnknown() {
+		return nil
+	}
+
+	remoteDhcps := remoteDhcpTargetSpecs(remote)
+
+	serviceRanges := vrackServicesServiceRanges(planned.ServiceRange)
+	for idx, serviceRange := range serviceRanges {
+		remoteDhcp, hasRemoteDhcp := remoteDhcps[newVrackServicesServiceRangeKey(serviceRange)]
+
+		switch {
+		case serviceRange.Dhcp.IsNull() || serviceRange.Dhcp.IsUnknown():
+			if hasRemoteDhcp {
+				serviceRanges[idx].Dhcp = remoteDhcp
+			} else {
+				serviceRanges[idx].Dhcp = NewTargetSpecServicesServiceRangeDhcpValueNull()
+			}
+		default:
+			if serviceRange.Dhcp.DisplayName.IsUnknown() && hasRemoteDhcp {
+				serviceRanges[idx].Dhcp.DisplayName = remoteDhcp.DisplayName
+			}
+
+			if associations := serviceRange.Dhcp.DedicatedServerInterfaceAssociations; associations.IsNull() || associations.IsUnknown() {
+				if hasRemoteDhcp {
+					serviceRanges[idx].Dhcp.DedicatedServerInterfaceAssociations = remoteDhcp.DedicatedServerInterfaceAssociations
+				} else {
+					// The API requires the list
+					serviceRanges[idx].Dhcp.DedicatedServerInterfaceAssociations = ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue]{
+						ListValue: basetypes.NewListValueMust(TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.Type(context.Background()), []attr.Value{}),
+					}
+				}
+			}
+		}
+	}
+
+	res := newVrackServicesServiceRangeList(serviceRanges)
+
+	return &res
+}
+
+// setDhcpTargetSpecToUpdate sets the service ranges of the update payload, see dhcpTargetSpecToUpdate.
+func setDhcpTargetSpecToUpdate(updateData *VrackServicesWritableModel, planned TargetSpecServicesValue, remote *VrackServicesModel) {
+	if updateData.TargetSpec == nil || updateData.TargetSpec.Services == nil {
+		return
+	}
+
+	if serviceRanges := dhcpTargetSpecToUpdate(planned, remote); serviceRanges != nil {
+		updateData.TargetSpec.Services.ServiceRange = serviceRanges
+	}
+}
+
+// dhcpTargetSpecFromRemote returns the given service ranges with the DHCP target specification
+// of the remote vRack Services.
+func dhcpTargetSpecFromRemote(serviceRanges ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue], remote *VrackServicesModel) ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue] {
+	if serviceRanges.IsNull() || serviceRanges.IsUnknown() {
+		return serviceRanges
+	}
+
+	remoteDhcps := remoteDhcpTargetSpecs(remote)
+
+	res := vrackServicesServiceRanges(serviceRanges)
+	for idx, serviceRange := range res {
+		if remoteDhcp, ok := remoteDhcps[newVrackServicesServiceRangeKey(serviceRange)]; ok {
+			res[idx].Dhcp = remoteDhcp
+		} else {
+			res[idx].Dhcp = NewTargetSpecServicesServiceRangeDhcpValueNull()
+		}
+	}
+
+	return newVrackServicesServiceRangeList(res)
+}
+
+// reorderDhcpAssociations returns the given service ranges with their DHCP associations in the
+// order of the reference service ranges, matched by UUID. The associations missing from the
+// reference come last, in their original order.
+// The API does not guarantee the order of the associations, while Terraform expects a list to
+// keep the order of the configuration.
+func reorderDhcpAssociations(serviceRanges, reference ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]) ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue] {
+	if serviceRanges.IsNull() || serviceRanges.IsUnknown() {
+		return serviceRanges
+	}
+
+	type association = TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue
+
+	positions := make(map[vrackServicesServiceRangeKey]map[string]int)
+	for _, serviceRange := range vrackServicesServiceRanges(reference) {
+		associations := serviceRange.Dhcp.DedicatedServerInterfaceAssociations
+		if serviceRange.Dhcp.IsNull() || serviceRange.Dhcp.IsUnknown() || associations.IsNull() || associations.IsUnknown() {
+			continue
+		}
+
+		position := make(map[string]int)
+		for idx, elem := range associations.Elements() {
+			if _, ok := position[elem.(association).Uuid.ValueString()]; !ok {
+				position[elem.(association).Uuid.ValueString()] = idx
+			}
+		}
+		positions[newVrackServicesServiceRangeKey(serviceRange)] = position
+	}
+
+	res := vrackServicesServiceRanges(serviceRanges)
+	for idx, serviceRange := range res {
+		associations := serviceRange.Dhcp.DedicatedServerInterfaceAssociations
+		position, ok := positions[newVrackServicesServiceRangeKey(serviceRange)]
+		if !ok || serviceRange.Dhcp.IsNull() || serviceRange.Dhcp.IsUnknown() || associations.IsNull() || associations.IsUnknown() {
+			continue
+		}
+
+		elems := associations.Elements()
+		rank := func(elem attr.Value) int {
+			if pos, ok := position[elem.(association).Uuid.ValueString()]; ok {
+				return pos
+			}
+			return len(position) + len(elems)
+		}
+		sort.SliceStable(elems, func(i, j int) bool {
+			return rank(elems[i]) < rank(elems[j])
+		})
+
+		res[idx].Dhcp.DedicatedServerInterfaceAssociations = ovhtypes.TfListNestedValue[association]{
+			ListValue: basetypes.NewListValueMust(association{}.Type(context.Background()), elems),
+		}
+	}
+
+	return newVrackServicesServiceRangeList(res)
 }
