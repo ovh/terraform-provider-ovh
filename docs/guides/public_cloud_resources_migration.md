@@ -365,7 +365,7 @@ resource "ovh_cloud_storage_block_volume_backup" "data" {
 
 The legacy share accepted `network_id` and `subnet_id` inline and created a share network behind the scenes. An imported share takes a `share_network_id`: migrate the share network first (or import the one the legacy share created, whose ID is the legacy computed `share_network_id`), then the share.
 
-!> The new share also accepts `network = { subnet_id, id }`, which creates a share network the same way, but only at creation: an imported share has no `network`, so setting it on one recreates the share and loses its data. Use it for new shares only.
+!> The new share also accepts `network = { subnet_id, id }`, which reuses the share network the API created for another share on that subnet or creates one the same way, but only at creation: an imported share has no `network`, so setting it on one recreates the share and loses its data. Use it for new shares only.
 
 Share network:
 

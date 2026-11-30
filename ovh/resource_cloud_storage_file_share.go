@@ -141,8 +141,8 @@ func (r *cloudStorageFileShareResource) Schema(ctx context.Context, req resource
 				CustomType:          ovhtypes.TfStringType{},
 				Optional:            true,
 				Computed:            true,
-				Description:         "ID of a pre-existing share network to attach the file share to. Conflicts with network; one of them is required unless create_from is set. With network, the ID of the share network the API creates. When omitted with create_from, the share network of the snapshot's source file share is used",
-				MarkdownDescription: "ID of a pre-existing share network to attach the file share to. Conflicts with `network`; one of them is required unless `create_from` is set. With `network`, the ID of the share network the API creates. When omitted with `create_from`, the share network of the snapshot's source file share is used",
+				Description:         "ID of a pre-existing share network to attach the file share to. Conflicts with network; one of them is required unless create_from is set. With network, the ID of the share network the API reuses or creates. When omitted with create_from, the share network of the snapshot's source file share is used",
+				MarkdownDescription: "ID of a pre-existing share network to attach the file share to. Conflicts with `network`; one of them is required unless `create_from` is set. With `network`, the ID of the share network the API reuses or creates. When omitted with `create_from`, the share network of the snapshot's source file share is used",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
@@ -151,8 +151,8 @@ func (r *cloudStorageFileShareResource) Schema(ctx context.Context, req resource
 			"network": schema.SingleNestedAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Private network and subnet the API creates the file share's share network on. Conflicts with share_network_id; one of them is required unless create_from is set. The share network is deleted with the last file share that uses it. When omitted with create_from, the network of the snapshot's source file share is used. Changing this value recreates the resource.",
-				MarkdownDescription: "Private network and subnet the API creates the file share's share network on. Conflicts with `share_network_id`; one of them is required unless `create_from` is set. The share network is deleted with the last file share that uses it. When omitted with `create_from`, the network of the snapshot's source file share is used. **Changing this value recreates the resource.**",
+				Description:         "Private network and subnet of the file share's share network. The API reuses the share network it created for another file share on that subnet. Without one, it creates a share network on that subnet, named like the file share. Conflicts with share_network_id; one of them is required unless create_from is set. The share network is deleted with the last file share that uses it. When omitted with create_from, the network of the snapshot's source file share is used. Changing this value recreates the resource.",
+				MarkdownDescription: "Private network and subnet of the file share's share network. The API reuses the share network it created for another file share on that subnet. Without one, it creates a share network on that subnet, named like the file share. Conflicts with `share_network_id`; one of them is required unless `create_from` is set. The share network is deleted with the last file share that uses it. When omitted with `create_from`, the network of the snapshot's source file share is used. **Changing this value recreates the resource.**",
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.UseStateForUnknown(),
 				},
@@ -180,8 +180,8 @@ func (r *cloudStorageFileShareResource) Schema(ctx context.Context, req resource
 						CustomType:          ovhtypes.TfStringType{},
 						Optional:            true,
 						Computed:            true,
-						Description:         "ID of the subnet to create the share network on. Required when network is set",
-						MarkdownDescription: "ID of the subnet to create the share network on. Required when `network` is set",
+						Description:         "ID of the subnet of the share network to reuse or create. Required when network is set",
+						MarkdownDescription: "ID of the subnet of the share network to reuse or create. Required when `network` is set",
 						PlanModifiers: []planmodifier.String{
 							stringplanmodifier.RequiresReplace(),
 						},
