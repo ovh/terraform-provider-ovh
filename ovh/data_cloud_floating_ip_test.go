@@ -40,6 +40,8 @@ data "ovh_cloud_floating_ip" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "service_name", serviceName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "description", description),
+					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "region", region),
+					resource.TestCheckResourceAttrPair("data.ovh_cloud_floating_ip.test", "availability_zone", "ovh_cloud_floating_ip.test", "availability_zone"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "location.region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ip.test", "id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ip.test", "checksum"),
@@ -86,6 +88,8 @@ data "ovh_cloud_floating_ip" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "service_name", serviceName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "description", description),
+					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "region", region),
+					resource.TestCheckResourceAttrPair("data.ovh_cloud_floating_ip.test", "availability_zone", "ovh_cloud_floating_ip.test", "availability_zone"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ip.test", "location.region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ip.test", "id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ip.test", "checksum"),

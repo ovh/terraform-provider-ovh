@@ -64,6 +64,7 @@ data "ovh_cloud_storage_file_share" "share" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share.share", "protocol", "NFS"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share.share", "share_type", "STANDARD_1AZ"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share.share", "location.region", region),
+					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share.share", "region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share.share", "checksum"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share.share", "resource_status"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share.share", "share_network_id"),

@@ -54,9 +54,15 @@ func storageObjectBucketDataSourceAttributes() map[string]schema.Attribute {
 			Computed:    true,
 			Description: "Bucket name",
 		},
-		"location": schema.SingleNestedAttribute{
+		"region": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
-			Description: "Target geographic region of the bucket",
+			Description: "Region identifier of the bucket",
+		},
+		"location": schema.SingleNestedAttribute{
+			Computed:           true,
+			Description:        "Target geographic region of the bucket",
+			DeprecationMessage: "Use region.",
 			Attributes: map[string]schema.Attribute{
 				"region": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
@@ -265,6 +271,7 @@ type cloudStorageObjectBucketDataSourceModel struct {
 	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
+	Region         ovhtypes.TfStringValue `tfsdk:"region"`
 	Location       types.Object           `tfsdk:"location"`
 	OwnerUserId    ovhtypes.TfStringValue `tfsdk:"owner_user_id"`
 	Encryption     types.Object           `tfsdk:"encryption"`
@@ -314,10 +321,14 @@ func mapStorageObjectBucketToDataSourceModel(ctx context.Context, v *CloudStorag
 	data.CreatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(v.CreatedAt)}
 	data.UpdatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(v.UpdatedAt)}
 	data.ResourceStatus = ovhtypes.TfStringValue{StringValue: types.StringValue(v.ResourceStatus)}
+	data.Region = ovhtypes.NewTfStringNull()
 
 	if v.TargetSpec != nil {
 		data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Name)}
 		data.Location = buildStorageObjectBucketLocationObject(v.TargetSpec.Location)
+		if v.TargetSpec.Location != nil {
+			data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)}
+		}
 		data.OwnerUserId = nullableTfString(v.TargetSpec.OwnerUserId)
 		data.Encryption = buildStorageObjectBucketEncryptionObject(v.TargetSpec.Encryption)
 		data.Versioning = buildStorageObjectBucketVersioningObject(v.TargetSpec.Versioning)

@@ -24,7 +24,9 @@ data "ovh_cloud_storage_block_volume_snapshot" "snapshot" {
 
 * `name` - Snapshot name.
 * `description` - Snapshot description.
-* `location` - Location of the snapshot:
+* `region` - Region of the snapshot.
+* `availability_zone` - Availability zone of the snapshot. Not set when the snapshot has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the snapshot:
   * `region` - Region.
   * `availability_zone` - Availability zone. Empty in 1AZ regions.
 * `volume_id` - ID of the snapshotted volume.

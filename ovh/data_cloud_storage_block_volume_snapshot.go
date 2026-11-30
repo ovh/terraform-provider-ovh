@@ -71,9 +71,20 @@ func (d *cloudStorageBlockVolumeSnapshotDataSource) Schema(ctx context.Context, 
 				Computed:    true,
 				Description: "Snapshot description",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location of the snapshot",
+				Description: "Region of the snapshot",
+			},
+			"availability_zone": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Availability zone of the snapshot",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location of the snapshot",
+				DeprecationMessage: "Use region and availability_zone.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -112,15 +123,17 @@ func (d *cloudStorageBlockVolumeSnapshotDataSource) Schema(ctx context.Context, 
 
 // cloudStorageBlockVolumeSnapshotDataSourceModel is the Terraform state model for this data source.
 type cloudStorageBlockVolumeSnapshotDataSourceModel struct {
-	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Name           ovhtypes.TfStringValue `tfsdk:"name"`
-	Description    ovhtypes.TfStringValue `tfsdk:"description"`
-	Location       types.Object           `tfsdk:"location"`
-	VolumeId       ovhtypes.TfStringValue `tfsdk:"volume_id"`
-	Size           types.Int64            `tfsdk:"size"`
-	Status         ovhtypes.TfStringValue `tfsdk:"status"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	Description      ovhtypes.TfStringValue `tfsdk:"description"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	VolumeId         ovhtypes.TfStringValue `tfsdk:"volume_id"`
+	Size             types.Int64            `tfsdk:"size"`
+	Status           ovhtypes.TfStringValue `tfsdk:"status"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
 }
 
 func (d *cloudStorageBlockVolumeSnapshotDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
@@ -204,6 +217,8 @@ func (d *cloudStorageBlockVolumeSnapshotDataSource) Read(ctx context.Context, re
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
 	data.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(description)}
+	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
+	data.AvailabilityZone = nullableTfString(az)
 	data.Location = locObj
 	data.VolumeId = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)}
 	data.Size = types.Int64Value(size)

@@ -55,9 +55,11 @@ func (d *cloudNetworkPrivateVrackSubnetsDataSource) Configure(_ context.Context,
 // element of the plural data source list.
 func SubnetListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":   ovhtypes.TfStringType{},
-		"name": ovhtypes.TfStringType{},
-		"cidr": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"cidr":              ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: subnetDataLocationAttrTypes(),
 		},
@@ -120,9 +122,20 @@ func (d *cloudNetworkPrivateVrackSubnetsDataSource) Schema(ctx context.Context, 
 							Computed:    true,
 							Description: "CIDR address range for the subnet",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location details",
+							Description: "Region of the subnet",
+						},
+						"availability_zone": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "Availability zone of the subnet",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location details",
+							DeprecationMessage: "Use region and availability_zone.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -336,6 +349,7 @@ func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.Objec
 	nameVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	cidrVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	locationVal := types.ObjectNull(subnetDataLocationAttrTypes())
+	regionVal, azVal := subnetRegionAndAZ(nil)
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	gatewayIPVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	dhcpVal := types.BoolNull()
@@ -351,11 +365,12 @@ func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.Objec
 		descVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Description)}
 		gatewayIPVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.GatewayIP)}
 
+		regionVal, azVal = subnetRegionAndAZ(response.TargetSpec.Location)
 		if response.TargetSpec.Location != nil {
 			locationVal, _ = types.ObjectValue(
 				subnetDataLocationAttrTypes(),
 				map[string]attr.Value{
-					"region": ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)},
+					"region": regionVal,
 				},
 			)
 		}
@@ -400,21 +415,23 @@ func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.Objec
 	obj, _ := types.ObjectValue(
 		SubnetListItemAttrTypes(),
 		map[string]attr.Value{
-			"id":               ovhtypes.TfStringValue{StringValue: types.StringValue(response.Id)},
-			"name":             nameVal,
-			"cidr":             cidrVal,
-			"location":         locationVal,
-			"description":      descVal,
-			"dhcp_enabled":     dhcpVal,
-			"dns_nameservers":  dnsVal,
-			"gateway_ip":       gatewayIPVal,
-			"allocation_pools": allocationPoolsVal,
-			"host_routes":      hostRoutesVal,
-			"checksum":         ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
-			"created_at":       ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
-			"updated_at":       ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
-			"resource_status":  ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
-			"current_state":    currentStateVal,
+			"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(response.Id)},
+			"name":              nameVal,
+			"cidr":              cidrVal,
+			"region":            regionVal,
+			"availability_zone": azVal,
+			"location":          locationVal,
+			"description":       descVal,
+			"dhcp_enabled":      dhcpVal,
+			"dns_nameservers":   dnsVal,
+			"gateway_ip":        gatewayIPVal,
+			"allocation_pools":  allocationPoolsVal,
+			"host_routes":       hostRoutesVal,
+			"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
+			"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
+			"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
+			"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
+			"current_state":     currentStateVal,
 		},
 	)
 

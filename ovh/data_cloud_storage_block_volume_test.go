@@ -53,6 +53,7 @@ func TestAccDataSourceCloudStorageBlockVolume_basic(t *testing.T) {
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_block_volume.volume", "name", volumeName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_block_volume.volume", "size", "10"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_block_volume.volume", "volume_type", "CLASSIC"),
+					resource.TestCheckResourceAttr("data.ovh_cloud_storage_block_volume.volume", "region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_block_volume.volume", "location.region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_block_volume.volume", "resource_status"),
 				),

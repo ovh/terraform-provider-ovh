@@ -27,7 +27,9 @@ data "ovh_cloud_storage_file_share" "share" {
 * `size` - Size of the file share in GB.
 * `protocol` - File share protocol (`NFS`).
 * `share_type` - File share type (e.g. `STANDARD_1AZ`).
-* `location` - Location of the file share:
+* `region` - Region where the file share resides.
+* `availability_zone` - Availability zone of the file share. Not set when the file share has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the file share:
   * `region` - Region where the file share resides.
   * `availability_zone` - Availability zone where the file share resides.
 * `share_network_id` - ID of the share network the file share is attached to.

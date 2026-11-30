@@ -47,6 +47,7 @@ data "ovh_cloud_storage_object_buckets" "buckets" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.name"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.checksum"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.resource_status"),
+					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_buckets.buckets", "buckets.0.current_state.location.region", region),
 				),

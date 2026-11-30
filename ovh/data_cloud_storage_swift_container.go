@@ -54,9 +54,15 @@ func storageSwiftContainerDataSourceAttributes() map[string]schema.Attribute {
 			Computed:    true,
 			Description: "Container name",
 		},
-		"location": schema.SingleNestedAttribute{
+		"region": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
-			Description: "Region hosting the container",
+			Description: "Region identifier hosting the container",
+		},
+		"location": schema.SingleNestedAttribute{
+			Computed:           true,
+			Description:        "Region hosting the container",
+			DeprecationMessage: "Use region.",
 			Attributes: map[string]schema.Attribute{
 				"region": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
@@ -186,6 +192,7 @@ type cloudStorageSwiftContainerDataSourceModel struct {
 	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
+	Region         ovhtypes.TfStringValue `tfsdk:"region"`
 	Location       types.Object           `tfsdk:"location"`
 	Archive        types.Bool             `tfsdk:"archive"`
 	Type           ovhtypes.TfStringValue `tfsdk:"type"`
@@ -232,10 +239,14 @@ func mapStorageSwiftContainerToDataSourceModel(ctx context.Context, v *CloudStor
 	data.CreatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(v.CreatedAt)}
 	data.UpdatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(v.UpdatedAt)}
 	data.ResourceStatus = ovhtypes.TfStringValue{StringValue: types.StringValue(v.ResourceStatus)}
+	data.Region = ovhtypes.NewTfStringNull()
 
 	if v.TargetSpec != nil {
 		data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Name)}
 		data.Location = buildStorageSwiftContainerLocationObject(v.TargetSpec.Location)
+		if v.TargetSpec.Location != nil {
+			data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)}
+		}
 		archive := false
 		if v.TargetSpec.Archive != nil {
 			archive = *v.TargetSpec.Archive

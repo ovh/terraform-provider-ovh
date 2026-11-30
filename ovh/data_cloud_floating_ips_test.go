@@ -40,6 +40,7 @@ data "ovh_cloud_floating_ips" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ips.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrWith("data.ovh_cloud_floating_ips.test", "floating_ips.#", testAccCheckCloudPublicIPListNotEmpty),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ips.test", "floating_ips.0.region"),
 				),
 			},
 		},
@@ -82,6 +83,7 @@ data "ovh_cloud_floating_ips" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_floating_ips.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrWith("data.ovh_cloud_floating_ips.test", "floating_ips.#", testAccCheckCloudPublicIPListNotEmpty),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_floating_ips.test", "floating_ips.0.region"),
 				),
 			},
 		},

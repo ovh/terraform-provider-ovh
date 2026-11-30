@@ -30,7 +30,8 @@ The following arguments are supported:
 
 The following attributes are exported:
 
-* `location` - Location of the security group:
+* `region` - Region of the security group.
+* `location` - **Deprecated**: use `region` instead. Location of the security group:
   * `region` - Region.
 * `name` - Name of the security group.
 * `description` - Description of the security group.
