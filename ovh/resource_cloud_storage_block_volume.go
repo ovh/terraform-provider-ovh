@@ -130,8 +130,8 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 			"encryption": schema.SingleNestedAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Encryption configuration for the volume. With create_from.backup_id or create_from.snapshot_id, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. Changing this value recreates the resource.",
-				MarkdownDescription: "Encryption configuration for the volume. With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. **Changing this value recreates the resource.**",
+				Description:         "Encryption configuration for the volume. When omitted, the volume keeps the encryption that the API reports. With create_from.backup_id or create_from.snapshot_id, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. A configured enabled or kms value that differs from the volume recreates the resource.",
+				MarkdownDescription: "Encryption configuration for the volume. When omitted, the volume keeps the encryption that the API reports. With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. **A configured `enabled` or `kms` value that differs from the volume recreates the resource.**",
 				// RequiresReplace sits on the leaves: an object-level one runs before the nested
 				// UseStateForUnknown and sees the computed kms as unknown on every in-place change.
 				PlanModifiers: []planmodifier.Object{
@@ -141,8 +141,8 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 					"enabled": schema.BoolAttribute{
 						Optional:            true,
 						Computed:            true,
-						Description:         "Whether the volume is encrypted at rest with LUKS",
-						MarkdownDescription: "Whether the volume is encrypted at rest with LUKS",
+						Description:         "Whether the volume is encrypted at rest with LUKS. Changing this value recreates the resource.",
+						MarkdownDescription: "Whether the volume is encrypted at rest with LUKS. **Changing this value recreates the resource.**",
 						PlanModifiers: []planmodifier.Bool{
 							boolplanmodifier.UseStateForUnknown(),
 							boolplanmodifier.RequiresReplace(),
@@ -151,8 +151,8 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 					"kms": schema.SingleNestedAttribute{
 						Optional:            true,
 						Computed:            true,
-						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; cannot be changed afterwards. When omitted, holds the key the volume inherits from its source backup or snapshot.",
-						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.** When omitted, holds the key the volume inherits from its source backup or snapshot.",
+						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. When omitted, it holds the key of the volume, for example the key inherited from a source backup or snapshot. Removing it from the configuration plans no change. A configured key that differs from the key of the volume recreates the resource.",
+						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. When omitted, it holds the key of the volume, for example the key inherited from a source backup or snapshot. Removing it from the configuration plans no change. **A configured key that differs from the key of the volume recreates the resource.**",
 						PlanModifiers: []planmodifier.Object{
 							objectplanmodifier.UseStateForUnknown(),
 							objectplanmodifier.RequiresReplaceIfConfigured(),

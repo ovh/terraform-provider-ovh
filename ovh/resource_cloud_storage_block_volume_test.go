@@ -240,12 +240,13 @@ func TestAccCloudStorageBlockVolume_encryptionCMK(t *testing.T) {
 	kmsServiceKeyID := os.Getenv("OVH_CLOUD_PROJECT_KMS_SERVICE_KEY_ID_TEST")
 
 	volumeName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	updatedName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
 
-	config := fmt.Sprintf(`
+	configTemplate := `
 resource "ovh_cloud_storage_block_volume" "cmk_volume" {
   service_name = "%s"
   name         = "%s"
-  size         = 10
+  size         = %d
   region       = "%s"
   volume_type  = "HIGH_SPEED"
 
@@ -257,7 +258,9 @@ resource "ovh_cloud_storage_block_volume" "cmk_volume" {
     }
   }
 }
-`, serviceName, volumeName, region, kmsDomainID, kmsServiceKeyID)
+`
+	config := fmt.Sprintf(configTemplate, serviceName, volumeName, 10, region, kmsDomainID, kmsServiceKeyID)
+	updatedConfig := fmt.Sprintf(configTemplate, serviceName, updatedName, 20, region, kmsDomainID, kmsServiceKeyID)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
@@ -286,12 +289,128 @@ resource "ovh_cloud_storage_block_volume" "cmk_volume" {
 					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.cmk_volume", "resource_status", "READY"),
 				),
 			},
+			{
+				Config: updatedConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_cloud_storage_block_volume.cmk_volume", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.cmk_volume", "name", updatedName),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.cmk_volume", "size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.cmk_volume", "encryption.kms.domain_id", kmsDomainID),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.cmk_volume", "encryption.kms.service_key_id", kmsServiceKeyID),
+				),
+			},
 			// Test import
 			{
 				ResourceName:      "ovh_cloud_storage_block_volume.cmk_volume",
 				ImportState:       true,
 				ImportStateVerify: true,
 				ImportStateIdFunc: testAccCloudStorageBlockVolumeImportStateIdFunc("ovh_cloud_storage_block_volume.cmk_volume"),
+			},
+		},
+	})
+}
+
+func TestAccCloudStorageBlockVolume_encryptionCMKInheritedFromBackup(t *testing.T) {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
+	kmsDomainID := os.Getenv("OVH_CLOUD_PROJECT_KMS_DOMAIN_ID_TEST")
+	kmsServiceKeyID := os.Getenv("OVH_CLOUD_PROJECT_KMS_SERVICE_KEY_ID_TEST")
+
+	sourceVolumeName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	backupName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	restoredVolumeName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	updatedRestoredVolumeName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+
+	configTemplate := `
+resource "ovh_cloud_storage_block_volume" "cmk_source" {
+  service_name = "%[1]s"
+  name         = "%[3]s"
+  size         = 10
+  region       = "%[2]s"
+  volume_type  = "HIGH_SPEED"
+
+  encryption = {
+    enabled = true
+    kms = {
+      domain_id      = "%[4]s"
+      service_key_id = "%[5]s"
+    }
+  }
+}
+
+resource "ovh_cloud_storage_block_volume_backup" "cmk_backup" {
+  service_name = "%[1]s"
+  name         = "%[6]s"
+  region       = "%[2]s"
+  volume_id    = ovh_cloud_storage_block_volume.cmk_source.id
+}
+
+resource "ovh_cloud_storage_block_volume" "restored" {
+  service_name = "%[1]s"
+  name         = "%[7]s"
+  size         = %[8]d
+  region       = "%[2]s"
+  volume_type  = "HIGH_SPEED"
+
+  encryption = {
+    enabled = true
+  }
+
+  create_from = {
+    backup_id = ovh_cloud_storage_block_volume_backup.cmk_backup.id
+  }
+}
+`
+	config := fmt.Sprintf(configTemplate, serviceName, region, sourceVolumeName, kmsDomainID, kmsServiceKeyID, backupName, restoredVolumeName, 10)
+	updatedConfig := fmt.Sprintf(configTemplate, serviceName, region, sourceVolumeName, kmsDomainID, kmsServiceKeyID, backupName, updatedRestoredVolumeName, 20)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckCloud(t)
+			testAccCheckCloudProjectExists(t)
+			if kmsDomainID == "" || kmsServiceKeyID == "" {
+				t.Skip("OVH_CLOUD_PROJECT_KMS_DOMAIN_ID_TEST and OVH_CLOUD_PROJECT_KMS_SERVICE_KEY_ID_TEST must be set for CMK acceptance test")
+			}
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrPair(
+						"ovh_cloud_storage_block_volume.restored", "create_from.backup_id",
+						"ovh_cloud_storage_block_volume_backup.cmk_backup", "id",
+					),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.enabled", "true"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.kms.domain_id", kmsDomainID),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.kms.service_key_id", kmsServiceKeyID),
+				),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					},
+				},
+			},
+			{
+				Config: updatedConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_cloud_storage_block_volume.restored", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "name", updatedRestoredVolumeName),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.kms.domain_id", kmsDomainID),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.kms.service_key_id", kmsServiceKeyID),
+				),
 			},
 		},
 	})
