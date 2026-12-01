@@ -319,30 +319,24 @@ func (r *cloudManagedKubernetesResource) Read(ctx context.Context, req resource.
 }
 
 func (r *cloudManagedKubernetesResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data CloudManagedKubernetesModel
+	var data, prior CloudManagedKubernetesModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// The checksum must be the one the plan was computed from, not a fresh one: otherwise a concurrent
+	// change is overwritten silently instead of being rejected with a 409.
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	endpoint := managedKubernetesEndpoint(data.ServiceName.ValueString(), data.Id.ValueString())
 
-	// Refresh the checksum right before PUT to avoid a 409 if server-side drift bumped it.
-	var currentData CloudManagedKubernetesAPIResponse
-	if err := r.config.OVHClient.Get(endpoint, &currentData); err != nil {
-		resp.Diagnostics.AddError(fmt.Sprintf("Error calling Get %s", endpoint), err.Error())
-		return
-	}
-
-	updatePayload := data.ToUpdate(ctx, currentData.Checksum, &resp.Diagnostics)
-	var priorVersion ovhtypes.TfStringValue
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("version"), &priorVersion)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	updatePayload := data.ToUpdate(ctx, prior.Checksum.ValueString(), &resp.Diagnostics)
 	// Unchanged version: send its minor, a no-op for the API. Resending a full version fails
 	// once auto-upgrade has moved past it (declared 1.35.2-9, deployed 1.35.3-1 → 400).
-	if !data.Version.IsNull() && data.Version.Equal(priorVersion) {
+	if !data.Version.IsNull() && data.Version.Equal(prior.Version) {
 		updatePayload.TargetSpec.Version = ovhtypes.NewTfStringValue(minorVersion(data.Version.ValueString()))
 	}
 

@@ -236,22 +236,21 @@ func (r *cloudManagedKubernetesNodepoolResource) Read(ctx context.Context, req r
 }
 
 func (r *cloudManagedKubernetesNodepoolResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data CloudManagedKubernetesNodepoolModel
+	var data, prior CloudManagedKubernetesNodepoolModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// The checksum must be the one the plan was computed from, not a fresh one: otherwise a concurrent
+	// change (e.g. the autoscaler's node count) is overwritten silently instead of being rejected with a 409.
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	endpoint := managedKubernetesNodepoolEndpoint(data.ServiceName.ValueString(), data.ManagedKubernetesId.ValueString(), data.Id.ValueString())
 
-	// Refresh the checksum right before PUT to avoid a 409 if server-side drift bumped it.
-	var currentData CloudManagedKubernetesNodepoolAPIResponse
-	if err := r.config.OVHClient.Get(endpoint, &currentData); err != nil {
-		resp.Diagnostics.AddError(fmt.Sprintf("Error calling Get %s", endpoint), err.Error())
-		return
-	}
-
-	updatePayload := data.ToUpdate(ctx, currentData.Checksum, &resp.Diagnostics)
+	updatePayload := data.ToUpdate(ctx, prior.Checksum.ValueString(), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
