@@ -114,7 +114,6 @@ resource "ovh_cloud_managed_kubernetes" "test" {
 `, serviceName, region, name)
 }
 
-// auto_upgrade.patch.enabled is not covered: the API forces it back to true on the FREE plan.
 func TestAccCloudManagedKubernetes_update(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
