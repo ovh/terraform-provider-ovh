@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/ovh/go-ovh/ovh"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -21,6 +22,7 @@ var (
 	_ resource.Resource                = (*cloudManagedKubernetesResource)(nil)
 	_ resource.ResourceWithConfigure   = (*cloudManagedKubernetesResource)(nil)
 	_ resource.ResourceWithImportState = (*cloudManagedKubernetesResource)(nil)
+	_ resource.ResourceWithModifyPlan  = (*cloudManagedKubernetesResource)(nil)
 )
 
 func NewCloudManagedKubernetesResource() resource.Resource {
@@ -246,6 +248,58 @@ func (r *cloudManagedKubernetesResource) ImportState(ctx context.Context, req re
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("service_name"), splits[0])...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), splits[1])...)
+}
+
+// inactiveUserGateway returns the planned user_gateway to null out when the egress type is a known value
+// other than USER_GATEWAY. UseStateForUnknown resurrects the omitted block from the state, and the API
+// rejects a userGateway on another type with a 400.
+func inactiveUserGateway(egress types.Object) (types.Object, bool) {
+	if egress.IsNull() || egress.IsUnknown() {
+		return types.Object{}, false
+	}
+	attrs := egress.Attributes()
+	typ, ok := attrs["type"].(ovhtypes.TfStringValue)
+	if !ok || typ.IsNull() || typ.IsUnknown() || typ.ValueString() == "USER_GATEWAY" {
+		return types.Object{}, false
+	}
+	gateway, ok := attrs["user_gateway"].(types.Object)
+	if !ok || gateway.IsNull() || gateway.IsUnknown() {
+		return types.Object{}, false
+	}
+	return gateway, true
+}
+
+// ModifyPlan drops a user_gateway kept from the state when the egress type no longer selects it, so
+// changing default_egress.type does not send a userGateway the API refuses.
+func (r *cloudManagedKubernetesResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var network types.Object
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("network"), &network)...)
+	if resp.Diagnostics.HasError() || network.IsNull() || network.IsUnknown() {
+		return
+	}
+
+	vrack, ok := network.Attributes()["vrack"].(types.Object)
+	if !ok || vrack.IsNull() || vrack.IsUnknown() {
+		return
+	}
+
+	egress, ok := vrack.Attributes()["default_egress"].(types.Object)
+	if !ok {
+		return
+	}
+
+	gateway, clear := inactiveUserGateway(egress)
+	if !clear {
+		return
+	}
+
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx,
+		path.Root("network").AtName("vrack").AtName("default_egress").AtName("user_gateway"),
+		types.ObjectNull(gateway.AttributeTypes(ctx)))...)
 }
 
 func managedKubernetesEndpoint(serviceName, id string) string {

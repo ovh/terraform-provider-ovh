@@ -269,6 +269,37 @@ func TestCloudManagedKubernetes_dataSourceSchemas(t *testing.T) {
 	}
 }
 
+func TestCloudManagedKubernetes_inactiveUserGateway(t *testing.T) {
+	gatewayType := types.ObjectType{AttrTypes: map[string]attr.Type{"ip": ovhtypes.TfStringType{}}}
+	egressType := types.ObjectType{AttrTypes: map[string]attr.Type{
+		"type":         ovhtypes.TfStringType{},
+		"user_gateway": gatewayType,
+	}}
+	gateway := types.ObjectValueMust(gatewayType.AttrTypes, map[string]attr.Value{"ip": ovhtypes.NewTfStringValue("10.0.0.1")})
+	egress := func(typ string, gw attr.Value) types.Object {
+		return types.ObjectValueMust(egressType.AttrTypes, map[string]attr.Value{"type": ovhtypes.NewTfStringValue(typ), "user_gateway": gw})
+	}
+
+	for name, tc := range map[string]struct {
+		value     types.Object
+		wantClear bool
+	}{
+		"user gateway is kept for its own type":      {egress("USER_GATEWAY", gateway), false},
+		"a stale gateway is cleared on another type": {egress("MANAGED_GATEWAY", gateway), true},
+		"a null gateway is left alone":               {egress("MANAGED_GATEWAY", types.ObjectNull(gatewayType.AttrTypes)), false},
+		"a null egress is left alone":                {types.ObjectNull(egressType.AttrTypes), false},
+		"an unknown type is left alone": {
+			types.ObjectValueMust(egressType.AttrTypes, map[string]attr.Value{"type": ovhtypes.TfStringValue{StringValue: types.StringUnknown()}, "user_gateway": gateway}),
+			false,
+		},
+	} {
+		_, got := inactiveUserGateway(tc.value)
+		if got != tc.wantClear {
+			t.Errorf("%s: got clear %t, want %t", name, got, tc.wantClear)
+		}
+	}
+}
+
 func TestVariantValidator(t *testing.T) {
 	ctx := context.Background()
 	block := types.ObjectType{AttrTypes: map[string]attr.Type{}}
