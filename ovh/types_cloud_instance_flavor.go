@@ -41,7 +41,6 @@ type CloudInstanceFlavorModel struct {
 	Description      ovhtypes.TfStringValue `tfsdk:"description"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 }
 
 func instanceFlavorItemAttrTypes() map[string]attr.Type {
@@ -57,19 +56,7 @@ func instanceFlavorItemAttrTypes() map[string]attr.Type {
 		"description":       ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location":          types.ObjectType{AttrTypes: instanceLocationAttrTypes()},
 	}
-}
-
-func buildCloudInstanceLocationObject(l *cloudInstanceAPILocation) types.Object {
-	if l == nil {
-		return types.ObjectNull(instanceLocationAttrTypes())
-	}
-	obj, _ := types.ObjectValue(instanceLocationAttrTypes(), map[string]attr.Value{
-		"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(l.Region)},
-		"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(l.AvailabilityZone)},
-	})
-	return obj
 }
 
 func cloudInstanceCatalogRootLocation(l *cloudInstanceAPILocation) (region, availabilityZone ovhtypes.TfStringValue) {
@@ -90,5 +77,4 @@ func (m *CloudInstanceFlavorModel) MergeWith(ctx context.Context, response *Clou
 	m.IsPublic = types.BoolValue(response.IsPublic)
 	m.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(response.Description)}
 	m.Region, m.AvailabilityZone = cloudInstanceCatalogRootLocation(response.Location)
-	m.Location = buildCloudInstanceLocationObject(response.Location)
 }

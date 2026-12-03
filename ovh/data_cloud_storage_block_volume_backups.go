@@ -93,18 +93,6 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Schema(ctx context.Context, r
 							Computed:    true,
 							Description: "Region of the backup",
 						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location of the backup",
-							DeprecationMessage: "Use region.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region",
-								},
-							},
-						},
 						"volume_id": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -142,13 +130,10 @@ type cloudStorageBlockVolumeBackupsDataSourceModel struct {
 // backupListItemAttrTypes returns the attribute types for a single backup item in the list.
 func backupListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":          ovhtypes.TfStringType{},
-		"name":        ovhtypes.TfStringType{},
-		"description": ovhtypes.TfStringType{},
-		"region":      ovhtypes.TfStringType{},
-		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
-			"region": ovhtypes.TfStringType{},
-		}},
+		"id":              ovhtypes.TfStringType{},
+		"name":            ovhtypes.TfStringType{},
+		"description":     ovhtypes.TfStringType{},
+		"region":          ovhtypes.TfStringType{},
 		"volume_id":       ovhtypes.TfStringType{},
 		"size":            types.Int64Type,
 		"status":          ovhtypes.TfStringType{},
@@ -218,17 +203,6 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 			}
 		}
 
-		locObj, diags := types.ObjectValue(
-			map[string]attr.Type{"region": ovhtypes.TfStringType{}},
-			map[string]attr.Value{
-				"region": ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-			},
-		)
-		resp.Diagnostics.Append(diags...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
-
 		itemObj, diags := types.ObjectValue(
 			backupListItemAttrTypes(),
 			map[string]attr.Value{
@@ -236,7 +210,6 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"description":     ovhtypes.TfStringValue{StringValue: types.StringValue(description)},
 				"region":          ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-				"location":        locObj,
 				"volume_id":       ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)},
 				"size":            types.Int64Value(size),
 				"status":          ovhtypes.TfStringValue{StringValue: types.StringValue(status)},

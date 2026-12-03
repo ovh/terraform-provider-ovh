@@ -575,7 +575,6 @@ type CloudKeyManagerSecretDataSourceModel struct {
 	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 	Name             ovhtypes.TfStringValue `tfsdk:"name"`
 	SecretType       ovhtypes.TfStringValue `tfsdk:"secret_type"`
 	Metadata         types.Map              `tfsdk:"metadata"`
@@ -596,13 +595,11 @@ func (m *CloudKeyManagerSecretDataSourceModel) MergeWith(ctx context.Context, re
 		m.CurrentState = types.ObjectNull(KeyManagerSecretCurrentStateAttrTypes())
 	}
 
-	m.Location = types.ObjectNull(keyManagerLocationAttrTypes())
 	m.Region, m.AvailabilityZone = keyManagerRootLocation(nil)
 
 	if response.TargetSpec != nil {
 		m.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
 		m.SecretType = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.SecretType)}
-		m.Location = buildKeyManagerLocationObject(response.TargetSpec.Location)
 		m.Region, m.AvailabilityZone = keyManagerRootLocation(response.TargetSpec.Location)
 		if response.TargetSpec.Metadata != nil && len(response.TargetSpec.Metadata) > 0 {
 			elems := make(map[string]attr.Value)
@@ -635,7 +632,6 @@ type CloudKeyManagerContainerDataSourceModel struct {
 	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 	Name             ovhtypes.TfStringValue `tfsdk:"name"`
 	ContainerType    ovhtypes.TfStringValue `tfsdk:"type"`
 	CurrentState     types.Object           `tfsdk:"current_state"`
@@ -655,13 +651,11 @@ func (m *CloudKeyManagerContainerDataSourceModel) MergeWith(ctx context.Context,
 		m.CurrentState = types.ObjectNull(KeyManagerContainerCurrentStateAttrTypes())
 	}
 
-	m.Location = types.ObjectNull(keyManagerLocationAttrTypes())
 	m.Region, m.AvailabilityZone = keyManagerRootLocation(nil)
 
 	if response.TargetSpec != nil {
 		m.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
 		m.ContainerType = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Type)}
-		m.Location = buildKeyManagerLocationObject(response.TargetSpec.Location)
 		m.Region, m.AvailabilityZone = keyManagerRootLocation(response.TargetSpec.Location)
 	}
 }
@@ -682,12 +676,9 @@ func KeyManagerSecretListItemAttrTypes() map[string]attr.Type {
 		"resource_status":   ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: keyManagerLocationAttrTypes(),
-		},
-		"name":          ovhtypes.TfStringType{},
-		"secret_type":   ovhtypes.TfStringType{},
-		"current_state": types.ObjectType{AttrTypes: KeyManagerSecretCurrentStateAttrTypes()},
+		"name":              ovhtypes.TfStringType{},
+		"secret_type":       ovhtypes.TfStringType{},
+		"current_state":     types.ObjectType{AttrTypes: KeyManagerSecretCurrentStateAttrTypes()},
 	}
 }
 
@@ -701,12 +692,9 @@ func KeyManagerContainerListItemAttrTypes() map[string]attr.Type {
 		"resource_status":   ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: keyManagerLocationAttrTypes(),
-		},
-		"name":          ovhtypes.TfStringType{},
-		"type":          ovhtypes.TfStringType{},
-		"current_state": types.ObjectType{AttrTypes: KeyManagerContainerCurrentStateAttrTypes()},
+		"name":              ovhtypes.TfStringType{},
+		"type":              ovhtypes.TfStringType{},
+		"current_state":     types.ObjectType{AttrTypes: KeyManagerContainerCurrentStateAttrTypes()},
 	}
 }
 

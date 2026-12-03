@@ -50,7 +50,6 @@ data "ovh_cloud_storage_swift_container" "by_id" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "id", region+"_"+containerName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "name", containerName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "region", region),
-					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "archive", "false"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "type", "PUBLIC"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_container.by_id", "cors.#", "1"),

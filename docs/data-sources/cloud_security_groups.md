@@ -33,8 +33,6 @@ The following attributes are exported:
   * `name` - Name of the security group.
   * `description` - Description of the security group.
   * `region` - Region of the security group.
-  * `location` - **Deprecated**: use `region` instead. Location of the security group:
-    * `region` - Region.
   * `rule` - List of security group rules:
     * `direction` - Direction of the rule (`INGRESS` or `EGRESS`).
     * `ethernet_type` - Ethernet type (`IPV4` or `IPV6`).

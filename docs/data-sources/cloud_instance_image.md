@@ -50,6 +50,3 @@ The following attributes are exported:
 * `updated_at` - Timestamp of the last modification of the image on the backend, in RFC 3339 format.
 * `region` - Region code.
 * `availability_zone` - Availability zone within the region.
-* `location` - **Deprecated**: use `region` and `availability_zone` instead. Region (and, where applicable, availability zone) where this image is offered. The image catalog is per-region: an image returned for one region is not guaranteed to exist in another:
-  * `region` - Region code.
-  * `availability_zone` - Availability zone within the region.

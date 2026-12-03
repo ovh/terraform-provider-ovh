@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -75,18 +76,6 @@ func (d *cloudStorageBlockVolumeDataSource) Schema(ctx context.Context, req data
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
 				Description: "Availability zone of the volume",
-			},
-			"location": schema.SingleNestedAttribute{
-				Computed:           true,
-				Description:        "Location of the volume",
-				DeprecationMessage: "Use region and availability_zone.",
-				Attributes: map[string]schema.Attribute{
-					"region": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Region",
-					},
-				},
 			},
 			"size": schema.Int64Attribute{
 				Computed:    true,
@@ -161,7 +150,6 @@ type cloudStorageBlockVolumeDataSourceModel struct {
 	Name              ovhtypes.TfStringValue `tfsdk:"name"`
 	Region            ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone  ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location          types.Object           `tfsdk:"location"`
 	Size              types.Int64            `tfsdk:"size"`
 	VolumeType        ovhtypes.TfStringValue `tfsdk:"volume_type"`
 	Bootable          types.Bool             `tfsdk:"bootable"`
@@ -242,19 +230,9 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 		attachedInstances = v.CurrentState.AttachedInstances
 	}
 
-	locObj, diags := types.ObjectValue(
-		map[string]attr.Type{"region": ovhtypes.TfStringType{}},
-		map[string]attr.Value{
-			"region": ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-		},
-	)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
 	encryptionObj := types.ObjectNull(BlockVolumeEncryptionAttrTypes())
 	if encryption != nil {
+		var diags diag.Diagnostics
 		encryptionObj, diags = types.ObjectValue(
 			BlockVolumeEncryptionAttrTypes(),
 			map[string]attr.Value{
@@ -293,7 +271,6 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
 	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
 	data.AvailabilityZone = nullableTfString(availabilityZone)
-	data.Location = locObj
 	data.Size = types.Int64Value(size)
 	data.VolumeType = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeType)}
 	data.Bootable = types.BoolValue(bootable)

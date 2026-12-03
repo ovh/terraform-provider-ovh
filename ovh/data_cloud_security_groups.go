@@ -59,9 +59,6 @@ func SecurityGroupListItemAttrTypes() map[string]attr.Type {
 		"name":        ovhtypes.TfStringType{},
 		"description": ovhtypes.TfStringType{},
 		"region":      ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: securityGroupLocationAttrTypes(),
-		},
 		"rule": types.ListType{
 			ElemType: ruleObjType,
 		},
@@ -109,18 +106,6 @@ func (d *cloudSecurityGroupsDataSource) Schema(ctx context.Context, req datasour
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
 							Description: "Region of the security group",
-						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location of the security group",
-							DeprecationMessage: "Use region.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region",
-								},
-							},
 						},
 						"rule": schema.ListNestedAttribute{
 							Computed:    true,
@@ -237,7 +222,6 @@ func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecuri
 	nameVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
-	locationVal := types.ObjectNull(securityGroupLocationAttrTypes())
 	ruleVal := types.ListNull(types.ObjectType{AttrTypes: SecurityGroupRuleAttrTypes()})
 
 	if response.TargetSpec != nil {
@@ -249,12 +233,6 @@ func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecuri
 
 		if response.TargetSpec.Location != nil {
 			regionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)}
-			locationVal, _ = types.ObjectValue(
-				securityGroupLocationAttrTypes(),
-				map[string]attr.Value{
-					"region": regionVal,
-				},
-			)
 		}
 
 		ruleVal = buildSecurityGroupTargetRulesList(response.TargetSpec.Rules)
@@ -274,7 +252,6 @@ func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecuri
 			"name":            nameVal,
 			"description":     descVal,
 			"region":          regionVal,
-			"location":        locationVal,
 			"rule":            ruleVal,
 			"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
 			"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},

@@ -100,15 +100,6 @@ func (m *CloudStorageFileShareNetworkModel) ToCreate() *CloudStorageFileShareNet
 	return &CloudStorageFileShareNetworkCreatePayload{TargetSpec: target}
 }
 
-// fileShareNetworkLocationAttrTypes returns the attr types for the root-level
-// location object exposed by the file share network data sources.
-func fileShareNetworkLocationAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"region":            ovhtypes.TfStringType{},
-		"availability_zone": ovhtypes.TfStringType{},
-	}
-}
-
 // FileShareNetworkCurrentStateAttrTypes returns the attribute types for the current_state object
 func FileShareNetworkCurrentStateAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{

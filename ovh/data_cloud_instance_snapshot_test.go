@@ -41,7 +41,6 @@ data "ovh_cloud_instance_snapshot" "snapshot" {
 						"ovh_cloud_instance.instance", "id",
 					),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshot.snapshot", "name", snapshotName),
-					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshot.snapshot", "location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshot.snapshot", "region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshot.snapshot", "resource_status", "READY"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_snapshot.snapshot", "status"),

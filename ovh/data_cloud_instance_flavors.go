@@ -120,7 +120,6 @@ func (d *cloudInstanceFlavorsDataSource) Read(ctx context.Context, req datasourc
 			"description":       m.Description,
 			"region":            m.Region,
 			"availability_zone": m.AvailabilityZone,
-			"location":          m.Location,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

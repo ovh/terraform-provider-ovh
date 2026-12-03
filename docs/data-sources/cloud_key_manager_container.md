@@ -35,9 +35,6 @@ The following attributes are exported:
 * `resource_status` - Container readiness status.
 * `region` - Region of the container.
 * `availability_zone` - Availability zone of the container. Not set when the container has none.
-* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the container:
-  * `region` - Region of the container.
-  * `availability_zone` - Availability zone of the container.
 * `name` - Name of the container.
 * `type` - Type of the container.
 * `current_state` - Current state of the container as reported by OpenStack Barbican:

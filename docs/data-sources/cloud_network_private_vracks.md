@@ -34,8 +34,6 @@ The following attributes are exported:
   * `description` - Network description.
   * `vlan_id` - VLAN ID of the network.
   * `region` - Region of the network.
-  * `location` - **Deprecated**: use `region` instead. Location of the network:
-    * `region` - Region of the network.
   * `checksum` - Computed hash representing the current target specification value.
   * `created_at` - Creation date of the network.
   * `updated_at` - Last update date of the network.

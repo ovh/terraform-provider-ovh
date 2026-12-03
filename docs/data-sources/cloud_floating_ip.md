@@ -33,9 +33,6 @@ The following attributes are exported:
 * `description` - Description of the floating IP.
 * `region` - Region of the floating IP.
 * `availability_zone` - Availability zone of the floating IP. Not set when the floating IP has none.
-* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the floating IP:
-  * `region` - Region.
-  * `availability_zone` - Availability zone.
 * `checksum` - Computed hash representing the current target specification value.
 * `created_at` - Creation date of the floating IP.
 * `updated_at` - Last update date of the floating IP.

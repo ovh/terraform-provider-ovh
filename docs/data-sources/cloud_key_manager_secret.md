@@ -35,9 +35,6 @@ The following attributes are exported:
 * `resource_status` - Secret readiness status.
 * `region` - Region of the secret.
 * `availability_zone` - Availability zone of the secret. Not set when the secret has none.
-* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the secret:
-  * `region` - Region of the secret.
-  * `availability_zone` - Availability zone of the secret.
 * `name` - Name of the secret.
 * `secret_type` - Type of the secret.
 * `metadata` - Key-value metadata for the secret.

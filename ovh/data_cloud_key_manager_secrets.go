@@ -85,7 +85,6 @@ func (d *cloudKeyManagerSecretsDataSource) Schema(ctx context.Context, req datas
 						},
 						"region":            keyManagerRegionDataSourceSchema(),
 						"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
-						"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 						"name": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -132,12 +131,10 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 	for _, s := range apiSecrets {
 		name := ""
 		secretType := ""
-		locationObj := types.ObjectNull(keyManagerLocationAttrTypes())
 		region, availabilityZone := keyManagerRootLocation(nil)
 		if s.TargetSpec != nil {
 			name = s.TargetSpec.Name
 			secretType = s.TargetSpec.SecretType
-			locationObj = buildKeyManagerLocationObject(s.TargetSpec.Location)
 			region, availabilityZone = keyManagerRootLocation(s.TargetSpec.Location)
 		}
 
@@ -158,7 +155,6 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
 				"region":            region,
 				"availability_zone": availabilityZone,
-				"location":          locationObj,
 				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"secret_type":       ovhtypes.TfStringValue{StringValue: types.StringValue(secretType)},
 				"current_state":     currentStateObj,

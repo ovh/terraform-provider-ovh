@@ -59,18 +59,6 @@ func storageObjectBucketDataSourceAttributes() map[string]schema.Attribute {
 			Computed:    true,
 			Description: "Region identifier of the bucket",
 		},
-		"location": schema.SingleNestedAttribute{
-			Computed:           true,
-			Description:        "Target geographic region of the bucket",
-			DeprecationMessage: "Use region.",
-			Attributes: map[string]schema.Attribute{
-				"region": schema.StringAttribute{
-					CustomType:  ovhtypes.TfStringType{},
-					Computed:    true,
-					Description: "Region identifier",
-				},
-			},
-		},
 		"owner_user_id": schema.StringAttribute{
 			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
@@ -272,7 +260,6 @@ type cloudStorageObjectBucketDataSourceModel struct {
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
 	Region         ovhtypes.TfStringValue `tfsdk:"region"`
-	Location       types.Object           `tfsdk:"location"`
 	OwnerUserId    ovhtypes.TfStringValue `tfsdk:"owner_user_id"`
 	Encryption     types.Object           `tfsdk:"encryption"`
 	Versioning     types.Object           `tfsdk:"versioning"`
@@ -325,7 +312,6 @@ func mapStorageObjectBucketToDataSourceModel(ctx context.Context, v *CloudStorag
 
 	if v.TargetSpec != nil {
 		data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Name)}
-		data.Location = buildStorageObjectBucketLocationObject(v.TargetSpec.Location)
 		if v.TargetSpec.Location != nil {
 			data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)}
 		}
@@ -335,7 +321,6 @@ func mapStorageObjectBucketToDataSourceModel(ctx context.Context, v *CloudStorag
 		data.ObjectLock = buildStorageObjectBucketObjectLockObject(v.TargetSpec.ObjectLock)
 		data.Tags = buildStorageObjectBucketTagsMap(v.TargetSpec.Tags)
 	} else {
-		data.Location = types.ObjectNull(StorageObjectBucketLocationAttrTypes())
 		data.OwnerUserId = nullableTfString("")
 		data.Encryption = types.ObjectNull(StorageObjectBucketEncryptionAttrTypes())
 		data.Versioning = types.ObjectNull(StorageObjectBucketVersioningAttrTypes())

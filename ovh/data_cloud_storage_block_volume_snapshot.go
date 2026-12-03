@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -81,23 +80,6 @@ func (d *cloudStorageBlockVolumeSnapshotDataSource) Schema(ctx context.Context, 
 				Computed:    true,
 				Description: "Availability zone of the snapshot",
 			},
-			"location": schema.SingleNestedAttribute{
-				Computed:           true,
-				Description:        "Location of the snapshot",
-				DeprecationMessage: "Use region and availability_zone.",
-				Attributes: map[string]schema.Attribute{
-					"region": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Region",
-					},
-					"availability_zone": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Availability zone",
-					},
-				},
-			},
 			"volume_id": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
@@ -129,7 +111,6 @@ type cloudStorageBlockVolumeSnapshotDataSourceModel struct {
 	Description      ovhtypes.TfStringValue `tfsdk:"description"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 	VolumeId         ovhtypes.TfStringValue `tfsdk:"volume_id"`
 	Size             types.Int64            `tfsdk:"size"`
 	Status           ovhtypes.TfStringValue `tfsdk:"status"`
@@ -199,27 +180,11 @@ func (d *cloudStorageBlockVolumeSnapshotDataSource) Read(ctx context.Context, re
 		}
 	}
 
-	locObj, diags := types.ObjectValue(
-		map[string]attr.Type{
-			"region":            ovhtypes.TfStringType{},
-			"availability_zone": ovhtypes.TfStringType{},
-		},
-		map[string]attr.Value{
-			"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-			"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(az)},
-		},
-	)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
 	data.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(description)}
 	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
 	data.AvailabilityZone = nullableTfString(az)
-	data.Location = locObj
 	data.VolumeId = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)}
 	data.Size = types.Int64Value(size)
 	data.Status = ovhtypes.TfStringValue{StringValue: types.StringValue(status)}

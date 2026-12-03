@@ -49,7 +49,6 @@ data "ovh_cloud_storage_swift_containers" "containers" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_swift_containers.containers", "containers.0.checksum"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_swift_containers.containers", "containers.0.resource_status"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_containers.containers", "containers.0.region", region),
-					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_containers.containers", "containers.0.location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_swift_containers.containers", "containers.0.current_state.location.region", region),
 					resource.TestCheckTypeSetElemNestedAttrs("data.ovh_cloud_storage_swift_containers.containers", "containers.*", map[string]string{
 						"id":   region + "_" + containerName,

@@ -131,7 +131,6 @@ func (d *cloudKeyManagerContainerDataSource) Schema(ctx context.Context, req dat
 			},
 			"region":            keyManagerRegionDataSourceSchema(),
 			"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
-			"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 			"name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,

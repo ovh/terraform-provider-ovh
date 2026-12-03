@@ -51,7 +51,6 @@ data "ovh_cloud_storage_file_share_networks" "networks" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_networks.networks", "share_networks.0.id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_networks.networks", "share_networks.0.name"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_networks.networks", "share_networks.0.network_id"),
-					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_networks.networks", "share_networks.0.location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_networks.networks", "share_networks.0.region", region),
 				),
 			},

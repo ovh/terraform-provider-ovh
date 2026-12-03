@@ -73,14 +73,6 @@ type CloudNetworkUpdatePayload struct {
 	TargetSpec *CloudNetworkAPIPutTargetSpec `json:"targetSpec"`
 }
 
-// vrackLocationAttrTypes returns the attribute types for the root-level
-// location object exposed by the network resource and data sources.
-func vrackLocationAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"region": ovhtypes.TfStringType{},
-	}
-}
-
 // ToCreate converts the Terraform model to the API create payload
 func (m *CloudNetworkPrivateVrackModel) ToCreate() *CloudNetworkCreatePayload {
 	targetSpec := &CloudNetworkAPITargetSpec{

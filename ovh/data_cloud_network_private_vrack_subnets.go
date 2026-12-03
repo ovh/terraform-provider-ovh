@@ -60,11 +60,8 @@ func SubnetListItemAttrTypes() map[string]attr.Type {
 		"cidr":              ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: subnetDataLocationAttrTypes(),
-		},
-		"description":  ovhtypes.TfStringType{},
-		"dhcp_enabled": types.BoolType,
+		"description":       ovhtypes.TfStringType{},
+		"dhcp_enabled":      types.BoolType,
 		"dns_nameservers": types.ListType{
 			ElemType: types.StringType,
 		},
@@ -131,18 +128,6 @@ func (d *cloudNetworkPrivateVrackSubnetsDataSource) Schema(ctx context.Context, 
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
 							Description: "Availability zone of the subnet",
-						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location details",
-							DeprecationMessage: "Use region and availability_zone.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region code",
-								},
-							},
 						},
 						"description": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
@@ -348,7 +333,6 @@ func (d *cloudNetworkPrivateVrackSubnetsDataSource) Read(ctx context.Context, re
 func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.ObjectValue {
 	nameVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	cidrVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
-	locationVal := types.ObjectNull(subnetDataLocationAttrTypes())
 	regionVal, azVal := subnetRegionAndAZ(nil)
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	gatewayIPVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
@@ -366,14 +350,6 @@ func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.Objec
 		gatewayIPVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.GatewayIP)}
 
 		regionVal, azVal = subnetRegionAndAZ(response.TargetSpec.Location)
-		if response.TargetSpec.Location != nil {
-			locationVal, _ = types.ObjectValue(
-				subnetDataLocationAttrTypes(),
-				map[string]attr.Value{
-					"region": regionVal,
-				},
-			)
-		}
 
 		if response.TargetSpec.DHCPEnabled != nil {
 			dhcpVal = types.BoolValue(*response.TargetSpec.DHCPEnabled)
@@ -420,7 +396,6 @@ func buildSubnetListItemObject(response *CloudSubnetAPIResponse) basetypes.Objec
 			"cidr":              cidrVal,
 			"region":            regionVal,
 			"availability_zone": azVal,
-			"location":          locationVal,
 			"description":       descVal,
 			"dhcp_enabled":      dhcpVal,
 			"dns_nameservers":   dnsVal,
