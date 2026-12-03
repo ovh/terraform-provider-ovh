@@ -298,15 +298,16 @@ resource "ovh_cloud_instance_snapshot" "snap" {
 | Legacy | New |
 |---|---|
 | `region_name` | `region` |
-| `name`, `size` | unchanged, both **required** now |
+| `name` | unchanged, **required** now |
+| `size` | unchanged; **required** unless `create_from` holds a `backup_id` or a `snapshot_id`, which default it to the size of the source |
 | `description` | removed |
 | `type = "classic"` | `volume_type = "CLASSIC"`; a change retypes in place |
 | `type = "high-speed"` | `volume_type = "HIGH_SPEED"` |
 | `type = "high-speed-gen2"` | `volume_type = "HIGH_SPEED_GEN2"` |
 | `type = "<type>-luks"` | `volume_type = "<TYPE>"` plus `encryption = { enabled = true }` |
 | `type = "classic-multiattach"` | `volume_type = "CLASSIC"`; in a 3-AZ region the API picks the multi-attach variant itself |
-| `encryption { encrypted, kms { domain_id, service_key_id } }` | `encryption = { enabled, kms = { domain_id, service_key_id } }` |
-| `image_id`, `snapshot_id` | `create_from = { image_id }`, `create_from = { snapshot_id }`; `create_from = { backup_id }` restores a backup |
+| `encryption { encrypted, kms { domain_id, service_key_id } }` | `encryption = { enabled, kms = { domain_id, service_key_id } }`; with `create_from = { backup_id }` or `create_from = { snapshot_id }`, leave it out: the source decides it, customer-managed key included |
+| `image_id`, `snapshot_id` | `create_from = { image_id }`, `create_from = { snapshot_id }`; `create_from = { backup_id }` restores a backup; set only one of the three |
 | attachment to an instance | the `volume_ids` list of `ovh_cloud_instance` |
 | `region_name` (computed) | `current_state.location.region` |
 
