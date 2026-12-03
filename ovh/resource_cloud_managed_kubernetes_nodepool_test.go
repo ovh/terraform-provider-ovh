@@ -161,8 +161,13 @@ func TestAccCloudManagedKubernetesNodepool_update(t *testing.T) {
 	config := func(desiredNodes int, label, threshold string) string {
 		return strings.Replace(testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, desiredNodes, label),
 			`  node_config = { flavor = "b3-8" }`,
-			`  node_config = { flavor = "b3-8" }
-  autoscaler = { scale_down = { utilization_threshold = `+threshold+` } }`, 1)
+			fmt.Sprintf(`  node_config = { flavor = "b3-8" }
+  autoscaler = {
+    enabled   = true
+    min_nodes = %d
+    max_nodes = %d
+    scale_down = { utilization_threshold = %s }
+  }`, desiredNodes, desiredNodes, threshold), 1)
 	}
 
 	resource.Test(t, resource.TestCase{
@@ -183,6 +188,16 @@ func TestAccCloudManagedKubernetesNodepool_update(t *testing.T) {
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "desired_nodes", "2"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "autoscaler.scale_down.utilization_threshold", "0.61"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "template.metadata.labels.team", "b"),
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "resource_status", "READY"),
+				),
+			},
+			{
+				Config: strings.Replace(testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, 2, "b"),
+					`  node_config = { flavor = "b3-8" }`,
+					`  node_config = { flavor = "b3-8" }
+  autoscaler = { enabled = false }`, 1),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "autoscaler.enabled", "false"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "resource_status", "READY"),
 				),
 			},

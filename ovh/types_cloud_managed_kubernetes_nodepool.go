@@ -174,6 +174,15 @@ type CloudManagedKubernetesNodepoolUpdatePayload struct {
 
 // ---------- Conversions ----------
 
+func (m *CloudManagedKubernetesNodepoolModel) autoscalerForRequest(ctx context.Context, diags *diag.Diagnostics) *MKSAutoscaler {
+	autoscaler := objectAs[MKSAutoscaler](ctx, m.Autoscaler, diags)
+	if autoscaler != nil && (autoscaler.Enabled.IsNull() || (!autoscaler.Enabled.IsUnknown() && !autoscaler.Enabled.ValueBool())) {
+		autoscaler.ScaleDown = nil
+	}
+
+	return autoscaler
+}
+
 func (m *CloudManagedKubernetesNodepoolModel) ToCreate(ctx context.Context, diags *diag.Diagnostics) *CloudManagedKubernetesNodepoolCreatePayload {
 	return &CloudManagedKubernetesNodepoolCreatePayload{TargetSpec: CloudManagedKubernetesNodepoolAPITargetSpec{
 		Name:             m.Name,
@@ -182,7 +191,7 @@ func (m *CloudManagedKubernetesNodepoolModel) ToCreate(ctx context.Context, diag
 		DesiredNodes:     knownInt64Pointer(m.DesiredNodes),
 		NodeConfig:       objectAs[MKSNodeConfig](ctx, m.NodeConfig, diags),
 		AntiAffinity:     objectAs[MKSAntiAffinity](ctx, m.AntiAffinity, diags),
-		Autoscaler:       objectAs[MKSAutoscaler](ctx, m.Autoscaler, diags),
+		Autoscaler:       m.autoscalerForRequest(ctx, diags),
 		Template:         objectAs[MKSNodeTemplate](ctx, m.Template, diags),
 	}}
 }
@@ -190,7 +199,7 @@ func (m *CloudManagedKubernetesNodepoolModel) ToCreate(ctx context.Context, diag
 func (m *CloudManagedKubernetesNodepoolModel) ToUpdate(ctx context.Context, checksum string, diags *diag.Diagnostics) *CloudManagedKubernetesNodepoolUpdatePayload {
 	return &CloudManagedKubernetesNodepoolUpdatePayload{Checksum: checksum, TargetSpec: CloudManagedKubernetesNodepoolAPIUpdateTargetSpec{
 		DesiredNodes: knownInt64Pointer(m.DesiredNodes),
-		Autoscaler:   objectAs[MKSAutoscaler](ctx, m.Autoscaler, diags),
+		Autoscaler:   m.autoscalerForRequest(ctx, diags),
 		Template:     objectAs[MKSNodeTemplate](ctx, m.Template, diags),
 	}}
 }

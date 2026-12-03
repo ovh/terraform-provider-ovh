@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -111,6 +112,102 @@ func TestCloudManagedKubernetesNodepool_mergeAndUpdate(t *testing.T) {
 	planned.DesiredNodes = ovhtypes.TfInt64Value{Int64Value: types.Int64Unknown()}
 	if body, _ := json.Marshal(planned.ToCreate(ctx, &diags)); strings.Contains(string(body), "desiredNodes") {
 		t.Errorf("create payload must omit an unset desiredNodes: %s", body)
+	}
+}
+
+func TestCloudManagedKubernetesNodepool_autoscaler(t *testing.T) {
+	ctx := context.Background()
+	var response CloudManagedKubernetesNodepoolAPIResponse
+	if err := json.Unmarshal([]byte(testMKSNodepoolResponse), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	var diags diag.Diagnostics
+	data := CloudManagedKubernetesNodepoolModel{}
+	data.MergeWith(ctx, &response, &diags)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+
+	autoscalerTypes := data.Autoscaler.AttributeTypes(ctx)
+	scaleDown := data.Autoscaler.Attributes()["scale_down"].(types.Object)
+
+	for _, tc := range []struct {
+		name    string
+		enabled ovhtypes.TfBoolValue
+		scale   types.Object
+		wantErr bool
+	}{
+		{"enabled", ovhtypes.NewTfBoolValue(true), scaleDown, false},
+		{"disabled", ovhtypes.NewTfBoolValue(false), scaleDown, true},
+		{"omitted enabled", ovhtypes.TfBoolValue{BoolValue: types.BoolNull()}, scaleDown, true},
+		{"unknown enabled", ovhtypes.TfBoolValue{BoolValue: types.BoolUnknown()}, scaleDown, false},
+		{"omitted scale down", ovhtypes.NewTfBoolValue(false), types.ObjectNull(scaleDown.AttributeTypes(ctx)), false},
+		{"unknown scale down", ovhtypes.NewTfBoolValue(false), types.ObjectUnknown(scaleDown.AttributeTypes(ctx)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attrs := data.Autoscaler.Attributes()
+			attrs["enabled"] = tc.enabled
+			attrs["scale_down"] = tc.scale
+			value := types.ObjectValueMust(autoscalerTypes, attrs)
+
+			var validation validator.ObjectResponse
+			autoscalerScaleDownValidator{}.ValidateObject(ctx, validator.ObjectRequest{Path: path.Root("autoscaler"), ConfigValue: value}, &validation)
+			if validation.Diagnostics.HasError() != tc.wantErr {
+				t.Errorf("validation errors: %v", validation.Diagnostics)
+			}
+
+			if tc.enabled.IsUnknown() || tc.scale.IsUnknown() {
+				return
+			}
+			model := data
+			model.Autoscaler = value
+			for _, payload := range []any{model.ToCreate(ctx, &diags), model.ToUpdate(ctx, "abc", &diags)} {
+				body, err := json.Marshal(payload)
+				if err != nil || diags.HasError() {
+					t.Fatalf("payload: %v %v", err, diags)
+				}
+				wantScale := !tc.enabled.IsNull() && tc.enabled.ValueBool() && !tc.scale.IsNull()
+				if strings.Contains(string(body), `"scaleDown"`) != wantScale {
+					t.Errorf("payload scaleDown presence: %s", body)
+				}
+			}
+		})
+	}
+
+	var schemaResp resource.SchemaResponse
+	NewCloudManagedKubernetesNodepoolResource().Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	state := tfsdk.State{Schema: schemaResp.Schema, Raw: tftypes.NewValue(schemaResp.Schema.Type().TerraformType(ctx), nil)}
+	if d := state.Set(ctx, &data); d.HasError() {
+		t.Fatal(d)
+	}
+
+	planned := state
+	if d := planned.SetAttribute(ctx, path.Root("autoscaler").AtName("enabled"), ovhtypes.NewTfBoolValue(false)); d.HasError() {
+		t.Fatal(d)
+	}
+	config := planned
+	if d := config.SetAttribute(ctx, path.Root("autoscaler").AtName("scale_down"), types.ObjectNull(scaleDown.AttributeTypes(ctx))); d.HasError() {
+		t.Fatal(d)
+	}
+
+	req := resource.ModifyPlanRequest{
+		State:  state,
+		Plan:   tfsdk.Plan{Schema: schemaResp.Schema, Raw: planned.Raw},
+		Config: tfsdk.Config{Schema: schemaResp.Schema, Raw: config.Raw},
+	}
+	resp := resource.ModifyPlanResponse{Plan: req.Plan}
+	NewCloudManagedKubernetesNodepoolResource().(*cloudManagedKubernetesNodepoolResource).ModifyPlan(ctx, req, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+
+	var plannedScaleDown types.Object
+	if d := resp.Plan.GetAttribute(ctx, path.Root("autoscaler").AtName("scale_down"), &plannedScaleDown); d.HasError() {
+		t.Fatal(d)
+	}
+	if !plannedScaleDown.IsUnknown() {
+		t.Errorf("scale_down after disabling autoscaler = %v, want unknown", plannedScaleDown)
 	}
 }
 

@@ -55,7 +55,7 @@ The following arguments are supported:
   * `enabled` - (Optional) Whether automatic scaling is enabled.
   * `min_nodes` - (Optional) Minimum number of nodes.
   * `max_nodes` - (Optional) Maximum number of nodes.
-  * `scale_down` - (Optional) `unneeded_time_seconds`, `unready_time_seconds` and `utilization_threshold` (ratio between 0 and 1, with at most two decimal places, defaults to 0.5). Terraform compares threshold values rounded to two decimal places.
+  * `scale_down` - (Optional) Requires `enabled = true`. Contains `unneeded_time_seconds`, `unready_time_seconds` and `utilization_threshold` (ratio between 0 and 1, with at most two decimal places, defaults to 0.5). Terraform compares threshold values rounded to two decimal places.
 * `template` - (Optional) Kubernetes metadata and scheduling settings applied to every node. Terraform will only perform drift detection of its value when present in a configuration.
   * `metadata` - (Optional) `labels` and `annotations` (maps of strings), `finalizers` (list of strings).
   * `spec` - (Optional) `taints` (list of `{ key, value, effect }`, `effect` being `NoExecute`, `NoSchedule` or `PreferNoSchedule`) and `unschedulable`.

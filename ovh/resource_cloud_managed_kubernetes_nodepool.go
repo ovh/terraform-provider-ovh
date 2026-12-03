@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/ovh/go-ovh/ovh"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -24,6 +25,7 @@ var (
 	_ resource.Resource                = (*cloudManagedKubernetesNodepoolResource)(nil)
 	_ resource.ResourceWithConfigure   = (*cloudManagedKubernetesNodepoolResource)(nil)
 	_ resource.ResourceWithImportState = (*cloudManagedKubernetesNodepoolResource)(nil)
+	_ resource.ResourceWithModifyPlan  = (*cloudManagedKubernetesNodepoolResource)(nil)
 )
 
 func NewCloudManagedKubernetesNodepoolResource() resource.Resource {
@@ -93,6 +95,33 @@ func utilizationThresholdAttribute() schema.NumberAttribute {
 	return a
 }
 
+type autoscalerScaleDownValidator struct{}
+
+func (autoscalerScaleDownValidator) Description(context.Context) string {
+	return "scale_down requires autoscaler.enabled to be true"
+}
+
+func (v autoscalerScaleDownValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v autoscalerScaleDownValidator) ValidateObject(ctx context.Context, req validator.ObjectRequest, resp *validator.ObjectResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+
+	attrs := req.ConfigValue.Attributes()
+	scaleDown := attrs["scale_down"]
+	enabled := attrs["enabled"].(ovhtypes.TfBoolValue)
+	if scaleDown.IsNull() || scaleDown.IsUnknown() || enabled.IsUnknown() {
+		return
+	}
+
+	if enabled.IsNull() || !enabled.ValueBool() {
+		resp.Diagnostics.AddAttributeError(req.Path.AtName("scale_down"), "Invalid autoscaler configuration", v.Description(ctx))
+	}
+}
+
 func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 	replace := stringplanmodifier.RequiresReplace()
 	replaceIfSet := stringplanmodifier.RequiresReplaceIfConfigured()
@@ -126,7 +155,7 @@ func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 			"enabled":   optionalBool("Whether automatic scaling is enabled"),
 			"min_nodes": optionalInt64("Minimum number of nodes"),
 			"max_nodes": optionalInt64("Maximum number of nodes"),
-			"scale_down": optionalObject("Thresholds governing node removal", map[string]schema.Attribute{
+			"scale_down": optionalObject("Thresholds governing node removal; requires autoscaler.enabled to be true", map[string]schema.Attribute{
 				"unneeded_time_seconds": optionalInt64("Time in seconds a node stays below the utilization threshold before removal"),
 				"unready_time_seconds":  optionalInt64("Time in seconds an unready node is kept before removal"),
 				"utilization_threshold": utilizationThresholdAttribute(),
@@ -155,6 +184,9 @@ func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 		"updated_at":      schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: "Last update date", PlanModifiers: []planmodifier.String{UnknownDuringUpdateStringModifier(managedKubernetesNodepoolMutableAttrs)}},
 		"resource_status": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, MarkdownDescription: "Nodepool readiness in the system (`CREATING`, `DELETING`, `ERROR`, `OUT_OF_SYNC`, `READY`, `UPDATING`…)", PlanModifiers: []planmodifier.String{OutOfSyncPlanModifier()}},
 	}
+	autoscaler := attrs["autoscaler"].(schema.SingleNestedAttribute)
+	autoscaler.Validators = []validator.Object{autoscalerScaleDownValidator{}}
+	attrs["autoscaler"] = autoscaler
 
 	cs := map[string]schema.Attribute{
 		"desired_nodes": computedAttribute(optionalInt64("Observed desired number of nodes")),
@@ -177,6 +209,43 @@ func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 		Attributes:    cs,
 	}
 	return attrs
+}
+
+func (r *cloudManagedKubernetesNodepoolResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+
+	autoscalerPath := path.Root("autoscaler")
+	var config types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, autoscalerPath, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	var validation validator.ObjectResponse
+	autoscalerScaleDownValidator{}.ValidateObject(ctx, validator.ObjectRequest{Path: autoscalerPath, ConfigValue: config}, &validation)
+	resp.Diagnostics.Append(validation.Diagnostics...)
+	if resp.Diagnostics.HasError() || req.State.Raw.IsNull() {
+		return
+	}
+
+	var planned, prior types.Object
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, autoscalerPath, &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, autoscalerPath, &prior)...)
+	if resp.Diagnostics.HasError() || planned.IsNull() || planned.IsUnknown() || prior.IsNull() || prior.IsUnknown() {
+		return
+	}
+
+	enabled := planned.Attributes()["enabled"].(ovhtypes.TfBoolValue)
+	wasEnabled := prior.Attributes()["enabled"].(ovhtypes.TfBoolValue)
+	if enabled.IsNull() || enabled.IsUnknown() || enabled.ValueBool() || wasEnabled.IsNull() || wasEnabled.IsUnknown() || !wasEnabled.ValueBool() {
+		return
+	}
+
+	// The API may reset these computed values when autoscaling is disabled.
+	scaleDown := planned.Attributes()["scale_down"].(types.Object)
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, autoscalerPath.AtName("scale_down"), types.ObjectUnknown(scaleDown.AttributeTypes(ctx)))...)
 }
 
 // managedKubernetesNodepoolAttrTypes returns the attribute types of every object root attribute.
