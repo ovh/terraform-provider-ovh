@@ -39,9 +39,6 @@ data "ovh_cloud_storage_file_shares" "shares" {
   * `share_type` - File share type (e.g. `STANDARD_1AZ`).
   * `region` - Region where the file share resides.
   * `availability_zone` - Availability zone of the file share. Not set when the file share has none.
-  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the file share:
-    * `region` - Region where the file share resides.
-    * `availability_zone` - Availability zone where the file share resides.
   * `share_network_id` - ID of the share network the file share is attached to.
   * `encryption` - Encryption configuration of the file share:
     * `enabled` - Whether the file share is encrypted at rest with LUKS.

@@ -53,7 +53,6 @@ data "ovh_cloud_network_private_vrack_subnet" "test" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnet.test", "cidr", "10.0.0.0/24"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnet.test", "region", region),
 					resource.TestCheckResourceAttrPair("data.ovh_cloud_network_private_vrack_subnet.test", "availability_zone", "ovh_cloud_network_private_vrack_subnet.test", "availability_zone"),
-					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnet.test", "location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnet.test", "dhcp_enabled", "true"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack_subnet.test", "id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack_subnet.test", "network_id"),

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -81,23 +80,6 @@ func fileShareNetworkDataSourceAttributes() map[string]schema.Attribute {
 			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
 			Description: "Availability zone where the share network resides",
-		},
-		"location": schema.SingleNestedAttribute{
-			Computed:           true,
-			Description:        "Location of the share network",
-			DeprecationMessage: "Use region and availability_zone.",
-			Attributes: map[string]schema.Attribute{
-				"region": schema.StringAttribute{
-					CustomType:  ovhtypes.TfStringType{},
-					Computed:    true,
-					Description: "Region where the share network resides",
-				},
-				"availability_zone": schema.StringAttribute{
-					CustomType:  ovhtypes.TfStringType{},
-					Computed:    true,
-					Description: "Availability zone where the share network resides",
-				},
-			},
 		},
 		"checksum": schema.StringAttribute{
 			CustomType:  ovhtypes.TfStringType{},
@@ -205,7 +187,6 @@ type cloudStorageFileShareNetworkDataSourceModel struct {
 	SubnetId         ovhtypes.TfStringValue `tfsdk:"subnet_id"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
 	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
 	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
@@ -265,18 +246,7 @@ func mapFileShareNetworkToDataSourceModel(v *CloudStorageFileShareNetworkAPIResp
 			if v.TargetSpec.Location.AvailabilityZone != "" {
 				data.AvailabilityZone = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)}
 			}
-			data.Location, _ = types.ObjectValue(
-				fileShareNetworkLocationAttrTypes(),
-				map[string]attr.Value{
-					"region":            data.Region,
-					"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)},
-				},
-			)
-		} else {
-			data.Location = types.ObjectNull(fileShareNetworkLocationAttrTypes())
 		}
-	} else {
-		data.Location = types.ObjectNull(fileShareNetworkLocationAttrTypes())
 	}
 
 	if v.CurrentState != nil {

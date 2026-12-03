@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -86,18 +87,6 @@ func (d *cloudStorageBlockVolumesDataSource) Schema(ctx context.Context, req dat
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
 							Description: "Availability zone of the volume",
-						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location of the volume",
-							DeprecationMessage: "Use region and availability_zone.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region",
-								},
-							},
 						},
 						"size": schema.Int64Attribute{
 							Computed:    true,
@@ -178,13 +167,10 @@ type cloudStorageBlockVolumesDataSourceModel struct {
 // volumeListItemAttrTypes returns the attribute types for a single volume item in the list.
 func volumeListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":                ovhtypes.TfStringType{},
-		"name":              ovhtypes.TfStringType{},
-		"region":            ovhtypes.TfStringType{},
-		"availability_zone": ovhtypes.TfStringType{},
-		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
-			"region": ovhtypes.TfStringType{},
-		}},
+		"id":                 ovhtypes.TfStringType{},
+		"name":               ovhtypes.TfStringType{},
+		"region":             ovhtypes.TfStringType{},
+		"availability_zone":  ovhtypes.TfStringType{},
 		"size":               types.Int64Type,
 		"volume_type":        ovhtypes.TfStringType{},
 		"bootable":           types.BoolType,
@@ -272,19 +258,9 @@ func (d *cloudStorageBlockVolumesDataSource) Read(ctx context.Context, req datas
 			attachedInstances = v.CurrentState.AttachedInstances
 		}
 
-		locObj, diags := types.ObjectValue(
-			map[string]attr.Type{"region": ovhtypes.TfStringType{}},
-			map[string]attr.Value{
-				"region": ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-			},
-		)
-		resp.Diagnostics.Append(diags...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
-
 		encryptionObj := types.ObjectNull(BlockVolumeEncryptionAttrTypes())
 		if encryption != nil {
+			var diags diag.Diagnostics
 			encryptionObj, diags = types.ObjectValue(
 				BlockVolumeEncryptionAttrTypes(),
 				map[string]attr.Value{
@@ -326,7 +302,6 @@ func (d *cloudStorageBlockVolumesDataSource) Read(ctx context.Context, req datas
 				"name":               ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"region":             ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
 				"availability_zone":  nullableTfString(availabilityZone),
-				"location":           locObj,
 				"size":               types.Int64Value(size),
 				"volume_type":        ovhtypes.TfStringValue{StringValue: types.StringValue(volumeType)},
 				"bootable":           types.BoolValue(bootable),

@@ -3,6 +3,8 @@
 🧨 Breaking changes:
 
 * `r/ovh_cloud_instance`, `d/ovh_cloud_instance`: Remove the deprecated `volume_ids` attribute. Use `volumes`, a list of `{ id, role }`: replace `volume_ids = [a, b]` with `volumes = [{ id = a }, { id = b }]`, and on an instance with no `image_id` give its boot volume the role `BOOT`. The state already holds `volumes`, so the migration plans no change on the instance
+* `d/ovh_cloud_floating_ip`, `d/ovh_cloud_floating_ips`, `d/ovh_cloud_gateway`, `d/ovh_cloud_gateways`, `d/ovh_cloud_instance_flavor`, `d/ovh_cloud_instance_flavors`, `d/ovh_cloud_instance_image`, `d/ovh_cloud_instance_images`, `d/ovh_cloud_key_manager_container`, `d/ovh_cloud_key_manager_containers`, `d/ovh_cloud_key_manager_secret`, `d/ovh_cloud_key_manager_secrets`, `d/ovh_cloud_network_private_vrack_subnet`, `d/ovh_cloud_network_private_vrack_subnets`, `d/ovh_cloud_storage_block_volume`, `d/ovh_cloud_storage_block_volumes`, `d/ovh_cloud_storage_block_volume_snapshot`, `d/ovh_cloud_storage_block_volume_snapshots`, `d/ovh_cloud_storage_file_share`, `d/ovh_cloud_storage_file_shares`, `d/ovh_cloud_storage_file_share_network`, `d/ovh_cloud_storage_file_share_networks`: Remove the deprecated `location` attribute. Use `region` and `availability_zone`
+* `d/ovh_cloud_instance_snapshot`, `d/ovh_cloud_instance_snapshots`, `d/ovh_cloud_network_private_vrack`, `d/ovh_cloud_network_private_vracks`, `d/ovh_cloud_security_group`, `d/ovh_cloud_security_groups`, `d/ovh_cloud_storage_block_volume_backup`, `d/ovh_cloud_storage_block_volume_backups`, `d/ovh_cloud_storage_object_bucket`, `d/ovh_cloud_storage_object_buckets`, `d/ovh_cloud_storage_swift_container`, `d/ovh_cloud_storage_swift_containers`: Remove the deprecated `location` attribute. Use `region`
 
 📚 Documentation:
 

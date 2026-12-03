@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -67,23 +66,6 @@ func (d *cloudGatewayDataSource) Schema(ctx context.Context, req datasource.Sche
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
 				Description: "Availability zone of the gateway",
-			},
-			"location": schema.SingleNestedAttribute{
-				Computed:           true,
-				Description:        "Location of the gateway",
-				DeprecationMessage: "Use region and availability_zone.",
-				Attributes: map[string]schema.Attribute{
-					"region": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Region",
-					},
-					"availability_zone": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Availability zone",
-					},
-				},
 			},
 			"name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
@@ -210,13 +192,11 @@ func (d *cloudGatewayDataSource) Schema(ctx context.Context, req datasource.Sche
 }
 
 // cloudGatewayDataSourceModel is the Terraform state model for this data source.
-// It mirrors the resource model plus the deprecated location object.
 type cloudGatewayDataSourceModel struct {
 	ServiceName      ovhtypes.TfStringValue                             `tfsdk:"service_name"`
 	Id               ovhtypes.TfStringValue                             `tfsdk:"id"`
 	Region           ovhtypes.TfStringValue                             `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue                             `tfsdk:"availability_zone"`
-	Location         types.Object                                       `tfsdk:"location"`
 	Name             ovhtypes.TfStringValue                             `tfsdk:"name"`
 	Description      ovhtypes.TfStringValue                             `tfsdk:"description"`
 	ExternalGateway  types.Object                                       `tfsdk:"external_gateway"`
@@ -252,28 +232,14 @@ func (d *cloudGatewayDataSource) Read(ctx context.Context, req datasource.ReadRe
 		return
 	}
 
-	// Reuse the resource model's mapping, then project it onto the data source
-	// model, which also carries the deprecated location object.
+	// Reuse the resource model's mapping, then project it onto the data source model.
 	var m CloudGatewayModel
 	m.ServiceName = data.ServiceName
 	m.Id = data.Id
 	m.MergeWith(ctx, &responseData)
 
-	locationVal, diags := types.ObjectValue(
-		gatewayLocationAttrTypes(),
-		map[string]attr.Value{
-			"region":            m.Region,
-			"availability_zone": m.AvailabilityZone,
-		},
-	)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
 	data.Region = m.Region
 	data.AvailabilityZone = m.AvailabilityZone
-	data.Location = locationVal
 	data.Name = m.Name
 	data.Description = m.Description
 	data.ExternalGateway = m.ExternalGateway
