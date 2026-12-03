@@ -55,7 +55,6 @@ data "ovh_cloud_storage_object_bucket" "by_id" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "id", region+"_"+bucketName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "name", bucketName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "region", region),
-					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "versioning.status", "ENABLED"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_object_bucket.by_id", "tags.env", "test"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_object_bucket.by_id", "checksum"),

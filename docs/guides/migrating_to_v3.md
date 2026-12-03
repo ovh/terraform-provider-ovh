@@ -12,7 +12,7 @@ The complete changelog can be found [here](https://github.com/ovh/terraform-prov
 
 Every replacement listed in this guide already exists in the latest v2 release. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
 
-1. Upgrade to the latest v2 release (`version = "~> 2.26"`) and run `terraform plan`: it should show no change.
+1. Upgrade to the latest v2 release (`version = "~> 2.27"`) and run `terraform plan`: it should show no change.
 2. Apply the configuration changes described below, one section at a time, and run `terraform plan` after each of them. A plan that replaces or destroys a resource means a mapping is wrong: fix the configuration before going further.
 3. Once the v2 plan is clean, upgrade to v3:
 
@@ -118,3 +118,78 @@ resource "ovh_cloud_instance" "boot_from_volume" {
 !> Giving the role `BOOT` to another volume than the former first entry of `volume_ids` replaces the instance. Check that the plan shows no replacement before applying.
 
 ~> A configuration that set neither `volume_ids` nor `volumes` needs no change: the current attachments are kept. To detach every data volume, set `volumes = []`.
+
+## `ovh_cloud_*` data sources: `location` removed
+
+The top-level `location` object of the data sources below is removed. Read the flat `region` and `availability_zone` attributes instead, available since v2.27.0. A data source holds no infrastructure: only the expressions that read `location` change, and the upgrade plans no change on any resource.
+
+| v2 | v3 |
+|---|---|
+| `data.<type>.<name>.location.region` | `data.<type>.<name>.region` |
+| `data.<type>.<name>.location.availability_zone` | `data.<type>.<name>.availability_zone` |
+| `data.<type>.<name>.<list>[*].location.region` | `data.<type>.<name>.<list>[*].region` |
+| `data.<type>.<name>.<list>[*].location.availability_zone` | `data.<type>.<name>.<list>[*].availability_zone` |
+
+| Data source | List attribute of the plural data source | Replacement of `location` |
+|---|---|---|
+| `ovh_cloud_floating_ip`, `ovh_cloud_floating_ips` | `floating_ips` | `region`, `availability_zone` |
+| `ovh_cloud_gateway`, `ovh_cloud_gateways` | `gateways` | `region`, `availability_zone` |
+| `ovh_cloud_instance_flavor`, `ovh_cloud_instance_flavors` | `flavors` | `region`, `availability_zone` |
+| `ovh_cloud_instance_image`, `ovh_cloud_instance_images` | `images` | `region`, `availability_zone` |
+| `ovh_cloud_instance_snapshot`, `ovh_cloud_instance_snapshots` | `snapshots` | `region` |
+| `ovh_cloud_key_manager_container`, `ovh_cloud_key_manager_containers` | `containers` | `region`, `availability_zone` |
+| `ovh_cloud_key_manager_secret`, `ovh_cloud_key_manager_secrets` | `secrets` | `region`, `availability_zone` |
+| `ovh_cloud_network_private_vrack`, `ovh_cloud_network_private_vracks` | `networks` | `region` |
+| `ovh_cloud_network_private_vrack_subnet`, `ovh_cloud_network_private_vrack_subnets` | `subnets` | `region`, `availability_zone` |
+| `ovh_cloud_security_group`, `ovh_cloud_security_groups` | `security_groups` | `region` |
+| `ovh_cloud_storage_block_volume`, `ovh_cloud_storage_block_volumes` | `volumes` | `region`, `availability_zone` |
+| `ovh_cloud_storage_block_volume_backup`, `ovh_cloud_storage_block_volume_backups` | `backups` | `region` |
+| `ovh_cloud_storage_block_volume_snapshot`, `ovh_cloud_storage_block_volume_snapshots` | `snapshots` | `region`, `availability_zone` |
+| `ovh_cloud_storage_file_share`, `ovh_cloud_storage_file_shares` | `file_shares` | `region`, `availability_zone` |
+| `ovh_cloud_storage_file_share_network`, `ovh_cloud_storage_file_share_networks` | `share_networks` | `region`, `availability_zone` |
+| `ovh_cloud_storage_object_bucket`, `ovh_cloud_storage_object_buckets` | `buckets` | `region` |
+| `ovh_cloud_storage_swift_container`, `ovh_cloud_storage_swift_containers` | `containers` | `region` |
+
+The `location` nested in `current_state` of the `ovh_cloud_*` resources is unchanged.
+
+```terraform
+# v2
+data "ovh_cloud_storage_block_volume" "data" {
+  service_name = "<public cloud project ID>"
+  id           = "<volume ID>"
+}
+
+data "ovh_cloud_storage_block_volumes" "all" {
+  service_name = "<public cloud project ID>"
+}
+
+output "volume_region" {
+  value = data.ovh_cloud_storage_block_volume.data.location.region
+}
+
+output "volume_regions" {
+  value = [for v in data.ovh_cloud_storage_block_volumes.all.volumes : v.location.region]
+}
+```
+
+```terraform
+# v3
+data "ovh_cloud_storage_block_volume" "data" {
+  service_name = "<public cloud project ID>"
+  id           = "<volume ID>"
+}
+
+data "ovh_cloud_storage_block_volumes" "all" {
+  service_name = "<public cloud project ID>"
+}
+
+output "volume_region" {
+  value = data.ovh_cloud_storage_block_volume.data.region
+}
+
+output "volume_regions" {
+  value = [for v in data.ovh_cloud_storage_block_volumes.all.volumes : v.region]
+}
+```
+
+~> `availability_zone` is null when the resource has no availability zone, as in a 1-AZ region. Compare it with `null`, not with an empty string.

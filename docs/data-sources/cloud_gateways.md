@@ -34,9 +34,6 @@ The following attributes are exported:
   * `description` - Gateway description.
   * `region` - Region of the gateway.
   * `availability_zone` - Availability zone of the gateway. Not set when the gateway has none.
-  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the gateway:
-    * `region` - Region.
-    * `availability_zone` - Availability zone.
   * `external_gateway` - External gateway configuration:
     * `enabled` - Whether the external gateway is enabled.
     * `model` - External gateway sizing model.

@@ -40,7 +40,6 @@ data "ovh_cloud_network_private_vrack" "test" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack.test", "service_name", serviceName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack.test", "name", networkName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack.test", "region", region),
-					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack.test", "location.region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack.test", "id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack.test", "checksum"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack.test", "created_at"),
