@@ -75,7 +75,7 @@ resource "ovh_cloud_storage_block_volume" "vol" {
   volume_type  = "CLASSIC"
 }
 `, serviceName, region, suffix)
-		volLine = "volume_ids = [ovh_cloud_storage_block_volume.vol.id]"
+		volLine = "volumes = [{ id = ovh_cloud_storage_block_volume.vol.id }]"
 	}
 
 	azLine := ""
@@ -193,7 +193,8 @@ func TestAccCloudInstance_creationMatrix(t *testing.T) {
 			}
 			if tc.withVolume {
 				checks = append(checks,
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "1"),
+					resource.TestCheckResourceAttr(rn, "volumes.#", "1"),
+					resource.TestCheckResourceAttr(rn, "volumes.0.role", "DATA"),
 					resource.TestCheckResourceAttrSet(rn, "current_state.volumes.0.id"),
 					resource.TestCheckResourceAttrSet(rn, "current_state.volumes.0.size"),
 				)

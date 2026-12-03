@@ -5,78 +5,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
-
-// derivedVolumeList plans the volume attribute the configuration leaves out.
-//
-// volumes and the deprecated volume_ids are two views of targetSpec.volumes, and
-// both are Optional+Computed. When the configuration does not set this one, it
-// keeps its state value, unless the other one changes: it is then unknown, as the
-// API will recompute it.
-func derivedVolumeList(other string) planmodifier.List {
-	return derivedVolumeListModifier{other: other}
-}
-
-type derivedVolumeListModifier struct{ other string }
-
-func (m derivedVolumeListModifier) Description(context.Context) string {
-	return "Keeps the state value unless the other volume attribute changes"
-}
-
-func (m derivedVolumeListModifier) MarkdownDescription(ctx context.Context) string {
-	return m.Description(ctx)
-}
-
-func (m derivedVolumeListModifier) PlanModifyList(ctx context.Context, req planmodifier.ListRequest, resp *planmodifier.ListResponse) {
-	// Set in the configuration: the plan is that value.
-	if !req.ConfigValue.IsNull() {
-		return
-	}
-	// Creation: nothing to keep, the value is known after apply.
-	if req.StateValue.IsNull() || req.StateValue.IsUnknown() {
-		return
-	}
-	if m.otherChanged(ctx, req) {
-		resp.PlanValue = types.ListUnknown(req.StateValue.ElementType(ctx))
-		return
-	}
-	resp.PlanValue = req.StateValue
-}
-
-// otherChanged tells whether the plan changes the other volume attribute.
-//
-// An other left out of the configuration is unchanged, whatever its plan says:
-// the plan modifiers of both attributes get the same original plan, in which the
-// framework has marked every computed attribute left out of the configuration
-// unknown as soon as anything differs from the state. When the other is
-// configured, its plan is the one to compare: Terraform core has merged it
-// element by element with the state, so a role left out already reads as the
-// stored one, which the configuration alone would not say.
-func (m derivedVolumeListModifier) otherChanged(ctx context.Context, req planmodifier.ListRequest) bool {
-	var config, plan, state attr.Value
-	if m.other == "volumes" {
-		var c, p, s types.List
-		req.Config.GetAttribute(ctx, path.Root(m.other), &c)
-		req.Plan.GetAttribute(ctx, path.Root(m.other), &p)
-		req.State.GetAttribute(ctx, path.Root(m.other), &s)
-		config, plan, state = c, p, s
-	} else {
-		var c, p, s ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]
-		req.Config.GetAttribute(ctx, path.Root(m.other), &c)
-		req.Plan.GetAttribute(ctx, path.Root(m.other), &p)
-		req.State.GetAttribute(ctx, path.Root(m.other), &s)
-		config, plan, state = c, p, s
-	}
-	if config.IsNull() {
-		return false
-	}
-	return !plan.Equal(state)
-}
 
 // roleDefaultsToData plans the role of a volume the configuration gives none,
 // but only when volumes is set in the configuration.
@@ -88,7 +21,7 @@ func (m derivedVolumeListModifier) otherChanged(ctx context.Context, req planmod
 // boot volume it would replace an instance that cannot be recreated.
 //
 // A schema Default cannot be used: the framework applies it to the elements of
-// volumes taken from the state when the configuration uses volume_ids instead,
+// volumes taken from the state when the configuration leaves volumes out,
 // turning a BOOT volume into DATA in the plan.
 func roleDefaultsToData() planmodifier.String { return roleDefaultsToDataModifier{} }
 
@@ -160,7 +93,7 @@ func (keepStateUnlessConfiguredModifier) PlanModifyString(_ context.Context, req
 // instance, or the instance is OUT_OF_SYNC.
 //
 // It differs from isUpdatePlanned on one point. Once any attribute differs from
-// the state (volumes, when the configuration uses volume_ids), the framework marks
+// the state, the framework marks
 // every computed attribute the configuration leaves out as unknown, and the plan
 // modifiers then restore them one by one, in no fixed order. An unknown that
 // comes from there is not a change the user asked for, so it does not count.
