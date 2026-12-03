@@ -3,6 +3,7 @@ package ovh
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"net/url"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/ovh/go-ovh/ovh"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -63,6 +65,34 @@ func (r *cloudManagedKubernetesNodepoolResource) Schema(ctx context.Context, req
 	}
 }
 
+type utilizationThresholdValidator struct{}
+
+func (utilizationThresholdValidator) Description(context.Context) string {
+	return "a number between 0 and 1 with at most two decimal places"
+}
+
+func (v utilizationThresholdValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (utilizationThresholdValidator) ValidateNumber(ctx context.Context, req validator.NumberRequest, resp *validator.NumberResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	v := req.ConfigValue.ValueBigFloat()
+	rounded, _, err := big.ParseFloat(v.Text('f', 2), 10, v.Prec(), big.ToNearestEven)
+	if err != nil || v.Sign() < 0 || v.Cmp(big.NewFloat(1)) > 0 || v.Cmp(rounded) != 0 {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid utilization threshold", "The utilization threshold must be between 0 and 1 with at most two decimal places.")
+	}
+}
+
+func utilizationThresholdAttribute() schema.NumberAttribute {
+	a := optionalNumber("Node utilization ratio below which a node can be removed, between 0 and 1 with at most two decimal places")
+	a.CustomType = ovhtypes.TfTwoDecimalNumberType{}
+	a.Validators = []validator.Number{utilizationThresholdValidator{}}
+	return a
+}
+
 func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 	replace := stringplanmodifier.RequiresReplace()
 	replaceIfSet := stringplanmodifier.RequiresReplaceIfConfigured()
@@ -99,7 +129,7 @@ func managedKubernetesNodepoolResourceAttributes() map[string]schema.Attribute {
 			"scale_down": optionalObject("Thresholds governing node removal", map[string]schema.Attribute{
 				"unneeded_time_seconds": optionalInt64("Time in seconds a node stays below the utilization threshold before removal"),
 				"unready_time_seconds":  optionalInt64("Time in seconds an unready node is kept before removal"),
-				"utilization_threshold": optionalNumber("Node utilization ratio, between 0 and 1, below which a node can be removed"),
+				"utilization_threshold": utilizationThresholdAttribute(),
 			}),
 		}),
 		"template": optionalObject("Kubernetes metadata and scheduling settings applied to every node", map[string]schema.Attribute{

@@ -31,6 +31,7 @@ data "ovh_cloud_managed_kubernetes_nodepool" "test" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_managed_kubernetes_nodepool.test", "name", name),
 					resource.TestCheckResourceAttr("data.ovh_cloud_managed_kubernetes_nodepool.test", "desired_nodes", "1"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_managed_kubernetes_nodepool.test", "node_config.flavor", "b3-8"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_managed_kubernetes_nodepool.test", "autoscaler.scale_down.utilization_threshold"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_managed_kubernetes_nodepool.test", "resource_status", "READY"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_managed_kubernetes_nodepool.test", "current_state.status.current_nodes"),
 				),

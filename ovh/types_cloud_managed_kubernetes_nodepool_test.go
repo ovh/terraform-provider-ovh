@@ -3,6 +3,7 @@ package ovh
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -23,7 +25,7 @@ const testMKSNodepoolResponse = `{
     "name": "pool", "availabilityZone": "eu-west-par-a", "billingType": "HOURLY", "desiredNodes": 3,
     "nodeConfig": {"flavor": "b3-8", "attachFloatingIp": {"enabled": false}},
     "antiAffinity": {"enabled": true, "policy": "HARD"},
-    "autoscaler": {"enabled": true, "minNodes": 1, "maxNodes": 5, "scaleDown": {"utilizationThreshold": 0.5}},
+    "autoscaler": {"enabled": true, "minNodes": 1, "maxNodes": 5, "scaleDown": {"utilizationThreshold": 0.6000000238418579}},
     "template": {
       "metadata": {"labels": {"team": "a"}, "finalizers": ["f1"]},
       "spec": {"taints": [{"effect": "NoSchedule", "key": "k", "value": "v"}], "unschedulable": false}
@@ -91,7 +93,7 @@ func TestCloudManagedKubernetesNodepool_mergeAndUpdate(t *testing.T) {
 			t.Errorf("update payload must not carry %s: %s", forbidden, body)
 		}
 	}
-	for _, expected := range []string{`"checksum":"abc"`, `"desiredNodes":3`, `"utilizationThreshold":0.5`, `"labels":{"team":"a"}`, `"taints":[{"effect":"NoSchedule","key":"k","value":"v"}]`} {
+	for _, expected := range []string{`"checksum":"abc"`, `"desiredNodes":3`, `"utilizationThreshold":0.6000000238418579`, `"labels":{"team":"a"}`, `"taints":[{"effect":"NoSchedule","key":"k","value":"v"}]`} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("update payload must carry %s: %s", expected, body)
 		}
@@ -109,6 +111,70 @@ func TestCloudManagedKubernetesNodepool_mergeAndUpdate(t *testing.T) {
 	planned.DesiredNodes = ovhtypes.TfInt64Value{Int64Value: types.Int64Unknown()}
 	if body, _ := json.Marshal(planned.ToCreate(ctx, &diags)); strings.Contains(string(body), "desiredNodes") {
 		t.Errorf("create payload must omit an unset desiredNodes: %s", body)
+	}
+}
+
+func TestCloudManagedKubernetesNodepool_utilizationThreshold(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		input string
+		valid bool
+	}{
+		{"0", true}, {"1", true}, {"0.6", true}, {"0.60", true}, {"0.01", true}, {"0.99", true},
+		{"0.635", false}, {"0.60000000000000000001", false}, {"-0.01", false}, {"1.01", false},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			n, _, err := big.ParseFloat(tc.input, 10, 512, big.ToNearestEven)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resp validator.NumberResponse
+			utilizationThresholdValidator{}.ValidateNumber(ctx, validator.NumberRequest{ConfigValue: types.NumberValue(n)}, &resp)
+			if got := !resp.Diagnostics.HasError(); got != tc.valid {
+				t.Errorf("valid = %t, want %t: %v", got, tc.valid, resp.Diagnostics)
+			}
+		})
+	}
+	for _, v := range []types.Number{types.NumberNull(), types.NumberUnknown()} {
+		var resp validator.NumberResponse
+		utilizationThresholdValidator{}.ValidateNumber(ctx, validator.NumberRequest{ConfigValue: v}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Errorf("null or unknown must be accepted: %v", resp.Diagnostics)
+		}
+	}
+
+	var response CloudManagedKubernetesNodepoolAPIResponse
+	if err := json.Unmarshal([]byte(testMKSNodepoolResponse), &response); err != nil {
+		t.Fatal(err)
+	}
+	var diags diag.Diagnostics
+	data := CloudManagedKubernetesNodepoolModel{}
+	data.MergeWith(ctx, &response, &diags)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	actual := at(data.Autoscaler, "scale_down", "utilization_threshold").(ovhtypes.TfTwoDecimalNumberValue)
+	for _, tc := range []struct {
+		input string
+		equal bool
+	}{
+		{"0.6", true}, {"0.604", true}, {"0.605", false}, {"0.61", false},
+	} {
+		n, _, err := big.ParseFloat(tc.input, 10, 512, big.ToNearestEven)
+		if err != nil {
+			t.Fatal(err)
+		}
+		planned, err := (ovhtypes.TfTwoDecimalNumberType{}).ValueFromTerraform(ctx, tftypes.NewValue(tftypes.Number, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal, d := actual.NumberSemanticEquals(ctx, planned.(ovhtypes.TfTwoDecimalNumberValue))
+		if d.HasError() || equal != tc.equal {
+			t.Errorf("API threshold ~ %s = %t, want %t: %v", tc.input, equal, tc.equal, d)
+		}
+		if tc.input == "0.6" && actual.Equal(planned) {
+			t.Error("strict equality must retain the difference in precision")
+		}
 	}
 }
 

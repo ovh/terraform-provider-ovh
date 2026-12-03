@@ -3,6 +3,7 @@ package ovh
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
@@ -98,22 +99,30 @@ func TestAccCloudManagedKubernetesNodepool_update(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
 	name := acctest.RandomWithPrefix("test-mks")
+	config := func(desiredNodes int, label, threshold string) string {
+		return strings.Replace(testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, desiredNodes, label),
+			`  node_config = { flavor = "b3-8" }`,
+			`  node_config = { flavor = "b3-8" }
+  autoscaler = { scale_down = { utilization_threshold = `+threshold+` } }`, 1)
+	}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheckCloudManagedKubernetes(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, 1, "a"),
+				Config: config(1, "a", "0.6"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "desired_nodes", "1"),
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "autoscaler.scale_down.utilization_threshold", "0.6"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "template.metadata.labels.team", "a"),
 				),
 			},
 			{
-				Config: testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, 2, "b"),
+				Config: config(2, "b", "0.61"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "desired_nodes", "2"),
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "autoscaler.scale_down.utilization_threshold", "0.61"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "template.metadata.labels.team", "b"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes_nodepool.test", "resource_status", "READY"),
 				),

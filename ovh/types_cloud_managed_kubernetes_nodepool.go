@@ -53,9 +53,9 @@ type MKSAntiAffinity struct {
 }
 
 type MKSAutoscalerScaleDown struct {
-	UnneededTimeSeconds  ovhtypes.TfInt64Value  `tfsdk:"unneeded_time_seconds" json:"unneededTimeSeconds"`
-	UnreadyTimeSeconds   ovhtypes.TfInt64Value  `tfsdk:"unready_time_seconds" json:"unreadyTimeSeconds"`
-	UtilizationThreshold ovhtypes.TfNumberValue `tfsdk:"utilization_threshold" json:"utilizationThreshold"`
+	UnneededTimeSeconds  ovhtypes.TfInt64Value            `tfsdk:"unneeded_time_seconds" json:"unneededTimeSeconds"`
+	UnreadyTimeSeconds   ovhtypes.TfInt64Value            `tfsdk:"unready_time_seconds" json:"unreadyTimeSeconds"`
+	UtilizationThreshold ovhtypes.TfTwoDecimalNumberValue `tfsdk:"utilization_threshold" json:"utilizationThreshold"`
 }
 
 type MKSAutoscaler struct {
