@@ -186,7 +186,7 @@ Steps 1 and 5 do not change, except that there are no `import` and `removed` blo
 | `billing_period` | removed; the new resource bills hourly |
 | `flavor { flavor_id }` | `flavor_id`; a change resizes in place |
 | `boot_from { image_id }` | `image_id`; a change rebuilds the instance and wipes its root disk |
-| `boot_from { volume_id }` | `volumes = [{ id = "<volume ID>", role = "BOOT" }]` with no `image_id`. `volume_ids = ["<volume ID>"]` with no `image_id` still works but is deprecated |
+| `boot_from { volume_id }` | `volumes = [{ id = "<volume ID>", role = "BOOT" }]` with no `image_id` |
 | `ssh_key { name }` | `ssh_key_name` |
 | `ssh_key_create { name, public_key }` | an `ovh_cloud_ssh_key` resource referenced through `ssh_key_name` |
 | `user_data` (plain text) | `user_data = base64encode(...)`, sensitive and write-only |
@@ -204,7 +204,7 @@ Steps 1 and 5 do not change, except that there are no `import` and `removed` blo
 | `flavor_name` | `current_state.flavor.name` |
 | `status` | `current_state.power_state` (OpenStack) and `resource_status` (API) |
 
-New arguments with no legacy counterpart: `power_state` (`ACTIVE`, `SHUTOFF`, `SHELVED`), `security_group_ids`, `shares`, `volume_ids` for data volumes.
+New arguments with no legacy counterpart: `power_state` (`ACTIVE`, `SHUTOFF`, `SHELVED`), `security_group_ids`, `shares`, `volumes` for data volumes.
 
 ~> **`user_data` after an import.** The import does not read the existing cloud-init script, so the imported state has no `user_data`. If the new block sets `user_data`, the first `terraform apply` reinstalls the instance and wipes its root disk. Leave `user_data` out of the block until the migration is done, or set it only when a reinstall is acceptable.
 
@@ -307,7 +307,7 @@ resource "ovh_cloud_instance_snapshot" "snap" {
 | `type = "classic-multiattach"` | `volume_type = "CLASSIC"`; in a 3-AZ region the API picks the multi-attach variant itself |
 | `encryption { encrypted, kms { domain_id, service_key_id } }` | `encryption = { enabled, kms = { domain_id, service_key_id } }` |
 | `image_id`, `snapshot_id` | `create_from = { image_id }`, `create_from = { snapshot_id }`; `create_from = { backup_id }` restores a backup |
-| attachment to an instance | the `volume_ids` list of `ovh_cloud_instance` |
+| attachment to an instance | the `volumes` list of `ovh_cloud_instance` |
 | `region_name` (computed) | `current_state.location.region` |
 
 ```terraform
@@ -328,7 +328,7 @@ resource "ovh_cloud_storage_block_volume" "data" {
 }
 ```
 
-~> A volume attached to an instance stays attached through the migration. To manage the attachment, add the volume to the instance's `volume_ids` in the same change; the plan must show no update on the instance, since the volume is already attached.
+~> A volume attached to an instance stays attached through the migration. To manage the attachment, add the volume to the instance's `volumes` in the same change; the plan must show no update on the instance, since the volume is already attached.
 
 ## Block storage backups
 

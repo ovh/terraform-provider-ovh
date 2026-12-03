@@ -1,3 +1,15 @@
+## 3.0.0 (Unreleased)
+
+🧨 Breaking changes:
+
+* `r/ovh_cloud_instance`, `d/ovh_cloud_instance`: Remove the deprecated `volume_ids` attribute. Use `volumes`, a list of `{ id, role }`: replace `volume_ids = [a, b]` with `volumes = [{ id = a }, { id = b }]`, and on an instance with no `image_id` give its boot volume the role `BOOT`. The state already holds `volumes`, so the migration plans no change on the instance
+
+📚 Documentation:
+
+* New guide `Migrating to v3.0.0`, listing every breaking change of v3 with the v2 configuration change that avoids a replacement
+
+❤️ Thanks for your contributions ❤️
+
 ## 2.26.0 (November 24, 2026)
 
 🎉 Features:
