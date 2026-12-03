@@ -10,7 +10,7 @@ Creates a block storage volume in a public cloud project.
 
 ```terraform
 resource "ovh_cloud_storage_block_volume" "volume" {
-  service_name = "xxxxxxxxxx"
+  service_name = "<Public cloud project id>"
   name         = "my-volume"
   size         = 10
   region       = "GRA11"
@@ -20,13 +20,13 @@ resource "ovh_cloud_storage_block_volume" "volume" {
 
 ### Create from backup
 
+`size` and `volume_type` default to the values of the source, and the encryption always follows the source, so they can be left out:
+
 ```terraform
 resource "ovh_cloud_storage_block_volume" "restored" {
-  service_name = "xxxxxxxxxx"
+  service_name = "<Public cloud project id>"
   name         = "my-restored-volume"
-  size         = 10
   region       = "GRA11"
-  volume_type  = "CLASSIC"
 
   create_from = {
     backup_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
@@ -38,7 +38,7 @@ resource "ovh_cloud_storage_block_volume" "restored" {
 
 ```terraform
 resource "ovh_cloud_storage_block_volume" "cmk_volume" {
-  service_name = "xxxxxxxxxx"
+  service_name = "<Public cloud project id>"
   name         = "my-cmk-volume"
   size         = 10
   region       = "GRA11"
@@ -60,18 +60,18 @@ The following arguments are supported:
 
 * `service_name` - (Required) Service name of the resource representing the id of the cloud project. **Changing this value recreates the resource.**
 * `name` - (Required) Volume name.
-* `size` - (Required) Size of the volume in GB.
+* `size` - (Optional) Size of the volume in GB. Required for an empty volume or one created from an image. With `create_from.backup_id` or `create_from.snapshot_id`, defaults to the size of the source, and an explicit value must not be smaller than the source.
 * `region` - (Required) Region where the volume will be created. **Changing this value recreates the resource.**
 * `volume_type` - (Optional) Volume type (`CLASSIC`, `HIGH_SPEED`, `HIGH_SPEED_GEN2`). Can be changed after creation (triggers online retype).
-* `encryption` - (Optional) Encryption configuration for the volume. **Changing this value recreates the resource.**
+* `encryption` - (Optional) Encryption configuration for the volume. **Changing this value recreates the resource.** With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave `encryption` unset, as a value that differs from the source is replaced by the source one and fails the apply. The plan shows a warning when both are set.
   * `enabled` - (Optional) Whether the volume is encrypted at rest with LUKS.
-  * `kms` - (Optional) Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; the whole `encryption` block is immutable and **cannot be changed afterwards.**
+  * `kms` - (Optional) Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; the whole `encryption` block is immutable and **cannot be changed afterwards.** Filled from the source with `create_from.backup_id` or `create_from.snapshot_id`.
     * `domain_id` - (Optional) OKMS domain ID owning the service key.
     * `service_key_id` - (Optional) OKMS service key ID used to encrypt the volume.
-* `create_from` - (Optional) Source to create the volume from. **Changing this value recreates the resource.**
-  * `backup_id` - (Optional) Identifier of a backup to restore the volume from.
-  * `snapshot_id` - (Optional) Identifier of a snapshot to create the volume from.
-  * `image_id` - (Optional) UUID of a Glance image to create the volume from. The resulting volume will be bootable.
+* `create_from` - (Optional) Source to create the volume from. Set at most one of `backup_id`, `snapshot_id` and `image_id`. **Changing this value recreates the resource.**
+  * `backup_id` - (Optional) Identifier of a backup to restore the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.
+  * `snapshot_id` - (Optional) Identifier of a snapshot to create the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.
+  * `image_id` - (Optional) UUID of a Glance image to create the volume from. The resulting volume will be bootable. `volume_type` and `size` are required.
 
 ## Attributes Reference
 
