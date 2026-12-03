@@ -1,14 +1,68 @@
 package ovh
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/ovh/go-ovh/ovh"
+	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 )
+
+func init() {
+	resource.AddTestSweepers("ovh_cloud_managed_kubernetes", &resource.Sweeper{
+		Name:         "ovh_cloud_managed_kubernetes",
+		Dependencies: []string{"ovh_cloud_managed_kubernetes_nodepool"},
+		F:            testSweepCloudManagedKubernetes,
+	})
+}
+
+func testSweepCloudManagedKubernetes(region string) error {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	if serviceName == "" {
+		return nil
+	}
+
+	client, err := sharedClientForRegion(region)
+	if err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+	clusters, err := helpers.GetAllPagesV2[CloudManagedKubernetesAPIResponse](ctx, client, managedKubernetesEndpoint(serviceName, ""))
+	if err != nil {
+		return err
+	}
+
+	for _, cluster := range clusters {
+		if cluster.TargetSpec == nil || !strings.HasPrefix(cluster.TargetSpec.Name.ValueString(), test_prefix) {
+			continue
+		}
+
+		endpoint := managedKubernetesEndpoint(serviceName, cluster.Id)
+		if cluster.ResourceStatus != "DELETING" {
+			if err := client.Delete(endpoint, nil); err != nil {
+				if apiErr, ok := err.(*ovh.APIError); ok && apiErr.Code == 404 {
+					continue
+				}
+
+				return fmt.Errorf("delete %s: %w", endpoint, err)
+			}
+		}
+
+		pending := append([]string{"DELETING", "READY"}, cloudResourceBusy...)
+		if err := waitForCloudResourceStatus(ctx, client, endpoint, "managed Kubernetes cluster", cluster.Id, pending, []string{"DELETED"}); err != nil {
+			return fmt.Errorf("wait for deletion of %s: %w", endpoint, err)
+		}
+	}
+
+	return nil
+}
 
 func testAccCloudManagedKubernetesConfig(serviceName, region, name string, autoUpgrade bool) string {
 	return fmt.Sprintf(`
@@ -41,7 +95,7 @@ func testAccCloudManagedKubernetesImportStateIdFunc(resourceName string) resourc
 func TestAccCloudManagedKubernetes_basic(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
-	name := acctest.RandomWithPrefix("test-mks")
+	name := acctest.RandomWithPrefix(test_prefix)
 	importIdFunc := testAccCloudManagedKubernetesImportStateIdFunc("ovh_cloud_managed_kubernetes.test")
 	var importId string
 
@@ -117,7 +171,7 @@ resource "ovh_cloud_managed_kubernetes" "test" {
 func TestAccCloudManagedKubernetes_update(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
-	name := acctest.RandomWithPrefix("test-mks")
+	name := acctest.RandomWithPrefix(test_prefix)
 	nameUpdated := name + "-upd"
 
 	resource.Test(t, resource.TestCase{

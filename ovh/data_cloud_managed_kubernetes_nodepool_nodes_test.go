@@ -11,7 +11,7 @@ import (
 func TestAccCloudManagedKubernetesNodepoolNodesDataSource_basic(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
-	name := acctest.RandomWithPrefix("test-mks")
+	name := acctest.RandomWithPrefix(test_prefix)
 
 	config := testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, 1, "a") + `
 data "ovh_cloud_managed_kubernetes_nodepool_nodes" "test" {

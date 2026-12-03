@@ -1,6 +1,7 @@
 package ovh
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -9,7 +10,65 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/ovh/go-ovh/ovh"
+	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 )
+
+func init() {
+	resource.AddTestSweepers("ovh_cloud_managed_kubernetes_nodepool", &resource.Sweeper{
+		Name: "ovh_cloud_managed_kubernetes_nodepool",
+		F:    testSweepCloudManagedKubernetesNodepool,
+	})
+}
+
+func testSweepCloudManagedKubernetesNodepool(region string) error {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	if serviceName == "" {
+		return nil
+	}
+
+	client, err := sharedClientForRegion(region)
+	if err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+	clusters, err := helpers.GetAllPagesV2[CloudManagedKubernetesAPIResponse](ctx, client, managedKubernetesEndpoint(serviceName, ""))
+	if err != nil {
+		return err
+	}
+
+	for _, cluster := range clusters {
+		if cluster.TargetSpec == nil || !strings.HasPrefix(cluster.TargetSpec.Name.ValueString(), test_prefix) {
+			continue
+		}
+
+		pools, err := helpers.GetAllPagesV2[CloudManagedKubernetesNodepoolAPIResponse](ctx, client, managedKubernetesNodepoolEndpoint(serviceName, cluster.Id, ""))
+		if err != nil {
+			return err
+		}
+
+		for _, pool := range pools {
+			endpoint := managedKubernetesNodepoolEndpoint(serviceName, cluster.Id, pool.Id)
+			if pool.ResourceStatus != "DELETING" {
+				if err := client.Delete(endpoint, nil); err != nil {
+					if apiErr, ok := err.(*ovh.APIError); ok && apiErr.Code == 404 {
+						continue
+					}
+
+					return fmt.Errorf("delete %s: %w", endpoint, err)
+				}
+			}
+
+			pending := append([]string{"DELETING", "READY"}, cloudResourceBusy...)
+			if err := waitForCloudResourceStatus(ctx, client, endpoint, "managed Kubernetes nodepool", pool.Id, pending, []string{"DELETED"}); err != nil {
+				return fmt.Errorf("wait for deletion of %s: %w", endpoint, err)
+			}
+		}
+	}
+
+	return nil
+}
 
 func testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name string, desiredNodes int, label string) string {
 	return testAccCloudManagedKubernetesConfig(serviceName, region, name, true) + fmt.Sprintf(`
@@ -42,7 +101,7 @@ func testAccCloudManagedKubernetesNodepoolImportStateIdFunc(resourceName string)
 func TestAccCloudManagedKubernetesNodepool_basic(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
-	name := acctest.RandomWithPrefix("test-mks")
+	name := acctest.RandomWithPrefix(test_prefix)
 	importIdFunc := testAccCloudManagedKubernetesNodepoolImportStateIdFunc("ovh_cloud_managed_kubernetes_nodepool.test")
 	var importId string
 
@@ -98,7 +157,7 @@ removed {
 func TestAccCloudManagedKubernetesNodepool_update(t *testing.T) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_KUBE_REGION_TEST")
-	name := acctest.RandomWithPrefix("test-mks")
+	name := acctest.RandomWithPrefix(test_prefix)
 	config := func(desiredNodes int, label, threshold string) string {
 		return strings.Replace(testAccCloudManagedKubernetesNodepoolConfig(serviceName, region, name, desiredNodes, label),
 			`  node_config = { flavor = "b3-8" }`,
