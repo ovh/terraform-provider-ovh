@@ -31,7 +31,8 @@ The following arguments are supported:
 The following attributes are exported:
 
 * `name` - Network name.
-* `location` - Location of the network:
+* `region` - Region of the network.
+* `location` - **Deprecated**: use `region` instead. Location of the network:
   * `region` - Region of the network.
 * `description` - Network description.
 * `vlan_id` - VLAN ID of the network.

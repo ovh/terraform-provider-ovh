@@ -35,7 +35,8 @@ data "ovh_cloud_storage_object_buckets" "buckets" {
 * `buckets` - List of buckets:
   * `id` - Bucket identifier.
   * `name` - Bucket name.
-  * `location` - Target geographic region of the bucket:
+  * `region` - Region identifier of the bucket.
+  * `location` - Target geographic region of the bucket. **Deprecated**: use `region` instead. Contains:
     * `region` - Region identifier.
   * `owner_user_id` - Container owner user ID.
   * `encryption` - Server-side encryption configuration:

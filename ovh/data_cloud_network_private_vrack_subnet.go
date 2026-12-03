@@ -72,9 +72,20 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Schema(ctx context.Context, r
 				Computed:    true,
 				Description: "CIDR address range for the subnet",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location details",
+				Description: "Region of the subnet",
+			},
+			"availability_zone": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Availability zone of the subnet",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location details",
+				DeprecationMessage: "Use region and availability_zone.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},

@@ -34,7 +34,9 @@ The following attributes are exported:
 
 * `name` - Subnet name.
 * `cidr` - CIDR address range for the subnet.
-* `location` - Location details:
+* `region` - Region of the subnet.
+* `availability_zone` - Availability zone of the subnet. Not set when the subnet has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location details:
   * `region` - Region code.
 * `description` - Subnet description.
 * `dhcp_enabled` - Whether DHCP is enabled on the subnet.

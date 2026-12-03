@@ -32,6 +32,7 @@ data "ovh_cloud_instance_images" "all" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_images.all", "images.0.visibility"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_images.all", "images.0.os_type"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_images.all", "images.0.location.region", region),
+					resource.TestCheckResourceAttr("data.ovh_cloud_instance_images.all", "images.0.region", region),
 				),
 			},
 		},

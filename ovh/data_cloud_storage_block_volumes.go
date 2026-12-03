@@ -77,9 +77,20 @@ func (d *cloudStorageBlockVolumesDataSource) Schema(ctx context.Context, req dat
 							Computed:    true,
 							Description: "Volume name",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the volume",
+							Description: "Region of the volume",
+						},
+						"availability_zone": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "Availability zone of the volume",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the volume",
+							DeprecationMessage: "Use region and availability_zone.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -167,8 +178,10 @@ type cloudStorageBlockVolumesDataSourceModel struct {
 // volumeListItemAttrTypes returns the attribute types for a single volume item in the list.
 func volumeListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":   ovhtypes.TfStringType{},
-		"name": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
 			"region": ovhtypes.TfStringType{},
 		}},
@@ -218,12 +231,16 @@ func (d *cloudStorageBlockVolumesDataSource) Read(ctx context.Context, req datas
 		size := int64(0)
 		volumeType := ""
 		region := data.Region.ValueString()
+		availabilityZone := ""
 		var encryption *CloudStorageBlockVolumeEncryption
 		if v.TargetSpec != nil {
 			name = v.TargetSpec.Name
 			size = v.TargetSpec.Size
 			volumeType = v.TargetSpec.VolumeType
 			encryption = v.TargetSpec.Encryption
+			if v.TargetSpec.Location != nil {
+				availabilityZone = v.TargetSpec.Location.AvailabilityZone
+			}
 		}
 
 		bootable := false
@@ -241,6 +258,9 @@ func (d *cloudStorageBlockVolumesDataSource) Read(ctx context.Context, req datas
 			}
 			if v.CurrentState.Location != nil {
 				region = v.CurrentState.Location.Region
+				if v.CurrentState.Location.AvailabilityZone != "" {
+					availabilityZone = v.CurrentState.Location.AvailabilityZone
+				}
 			}
 			if v.CurrentState.Bootable != nil {
 				bootable = *v.CurrentState.Bootable
@@ -304,6 +324,8 @@ func (d *cloudStorageBlockVolumesDataSource) Read(ctx context.Context, req datas
 			map[string]attr.Value{
 				"id":                 ovhtypes.TfStringValue{StringValue: types.StringValue(v.Id)},
 				"name":               ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
+				"region":             ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
+				"availability_zone":  nullableTfString(availabilityZone),
 				"location":           locObj,
 				"size":               types.Int64Value(size),
 				"volume_type":        ovhtypes.TfStringValue{StringValue: types.StringValue(volumeType)},

@@ -32,7 +32,8 @@ The following attributes are exported:
   * `id` - Security group ID.
   * `name` - Name of the security group.
   * `description` - Description of the security group.
-  * `location` - Location of the security group:
+  * `region` - Region of the security group.
+  * `location` - **Deprecated**: use `region` instead. Location of the security group:
     * `region` - Region.
   * `rule` - List of security group rules:
     * `direction` - Direction of the rule (`INGRESS` or `EGRESS`).

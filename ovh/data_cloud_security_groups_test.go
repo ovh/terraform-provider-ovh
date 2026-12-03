@@ -51,6 +51,7 @@ data "ovh_cloud_security_groups" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_security_groups.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_security_groups.test", "security_groups.#"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_security_groups.test", "security_groups.0.region"),
 				),
 			},
 		},

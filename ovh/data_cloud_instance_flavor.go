@@ -51,20 +51,20 @@ func instanceCatalogLocationDataSourceAttribute(description string) schema.Singl
 		Computed:            true,
 		Description:         description,
 		MarkdownDescription: description,
+		DeprecationMessage:  "Use region and availability_zone.",
 		Attributes: map[string]schema.Attribute{
-			"region": schema.StringAttribute{
-				CustomType:          ovhtypes.TfStringType{},
-				Computed:            true,
-				Description:         instanceCatalogLocationRegionDescription,
-				MarkdownDescription: instanceCatalogLocationRegionDescription,
-			},
-			"availability_zone": schema.StringAttribute{
-				CustomType:          ovhtypes.TfStringType{},
-				Computed:            true,
-				Description:         instanceCatalogLocationAZDescription,
-				MarkdownDescription: instanceCatalogLocationAZDescription,
-			},
+			"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
+			"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
 		},
+	}
+}
+
+func instanceCatalogStringDataSourceAttribute(description string) schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:          ovhtypes.TfStringType{},
+		Computed:            true,
+		Description:         description,
+		MarkdownDescription: description,
 	}
 }
 
@@ -121,6 +121,8 @@ func instanceFlavorDataSourceAttributes() map[string]schema.Attribute {
 			Description:         "Free-form description of the flavor as reported by the backend. May be empty when no description is advertised for this flavor.",
 			MarkdownDescription: "Free-form description of the flavor as reported by the backend. May be empty when no description is advertised for this flavor.",
 		},
+		"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
+		"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
 		"location": instanceCatalogLocationDataSourceAttribute(
 			"Region (and, where applicable, availability zone) where this flavor is offered. The flavor catalog is per-region: a flavor returned for one region is not guaranteed to exist, or to carry the same characteristics, in another.",
 		),

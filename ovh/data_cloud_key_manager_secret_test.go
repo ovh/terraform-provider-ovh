@@ -38,6 +38,8 @@ data "ovh_cloud_key_manager_secret" "test" {
 				Config: config,
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secret.test", "service_name", serviceName),
+					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secret.test", "region", region),
+					resource.TestCheckResourceAttrPair("data.ovh_cloud_key_manager_secret.test", "availability_zone", "ovh_cloud_key_manager_secret.test", "availability_zone"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secret.test", "location.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secret.test", "name", name),
 					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secret.test", "secret_type", "OPAQUE"),

@@ -56,6 +56,7 @@ data "ovh_cloud_instance_snapshots" "empty" {
 					),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.name", snapshotName),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.location.region", region),
+					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.region", region),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.resource_status", "READY"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.status"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_snapshots.snapshots", "snapshots.0.visibility"),

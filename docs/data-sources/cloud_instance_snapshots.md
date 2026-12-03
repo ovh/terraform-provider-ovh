@@ -35,7 +35,8 @@ The following attributes are exported:
 * `snapshots` - List of snapshots for the instance:
   * `id` - Snapshot ID.
   * `name` - Snapshot name.
-  * `location` - Location of the snapshot:
+  * `region` - Region.
+  * `location` - **Deprecated**: use `region` instead. Location of the snapshot:
     * `region` - Region.
   * `instance_id` - ID of the snapshotted instance.
   * `size` - Image size in bytes.

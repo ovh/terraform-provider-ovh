@@ -50,6 +50,8 @@ data "ovh_cloud_network_private_vrack_subnets" "test" {
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnets.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack_subnets.test", "network_id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vrack_subnets.test", "subnets.#"),
+					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vrack_subnets.test", "subnets.0.region", region),
+					resource.TestCheckResourceAttrPair("data.ovh_cloud_network_private_vrack_subnets.test", "subnets.0.availability_zone", "ovh_cloud_network_private_vrack_subnet.test", "availability_zone"),
 				),
 			},
 		},

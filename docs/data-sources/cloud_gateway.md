@@ -30,7 +30,9 @@ The following arguments are supported:
 
 The following attributes are exported:
 
-* `location` - Location of the gateway:
+* `region` - Region of the gateway.
+* `availability_zone` - Availability zone of the gateway. Not set when the gateway has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the gateway:
   * `region` - Region.
   * `availability_zone` - Availability zone.
 * `name` - Gateway name.

@@ -26,7 +26,9 @@ data "ovh_cloud_storage_file_share_network" "network" {
 * `description` - Share network description.
 * `network_id` - ID of the private network.
 * `subnet_id` - ID of the subnet.
-* `location` - Location of the share network:
+* `region` - Region where the share network resides.
+* `availability_zone` - Availability zone of the share network. Not set when the share network has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the share network:
   * `region` - Region where the share network resides.
   * `availability_zone` - Availability zone where the share network resides.
 * `checksum` - Computed hash representing the current target specification value.

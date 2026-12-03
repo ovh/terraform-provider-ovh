@@ -38,6 +38,7 @@ data "ovh_cloud_network_private_vracks" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_network_private_vracks.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vracks.test", "networks.#"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_network_private_vracks.test", "networks.0.region"),
 				),
 			},
 		},

@@ -84,6 +84,7 @@ func storageSwiftContainerListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":              ovhtypes.TfStringType{},
 		"name":            ovhtypes.TfStringType{},
+		"region":          ovhtypes.TfStringType{},
 		"location":        types.ObjectType{AttrTypes: StorageSwiftContainerLocationAttrTypes()},
 		"archive":         types.BoolType,
 		"type":            ovhtypes.TfStringType{},
@@ -148,6 +149,7 @@ func (d *cloudStorageSwiftContainersDataSource) Read(ctx context.Context, req da
 			map[string]attr.Value{
 				"id":              item.Id,
 				"name":            item.Name,
+				"region":          item.Region,
 				"location":        item.Location,
 				"archive":         item.Archive,
 				"type":            item.Type,

@@ -88,9 +88,20 @@ func (d *cloudStorageBlockVolumeSnapshotsDataSource) Schema(ctx context.Context,
 							Computed:    true,
 							Description: "Snapshot description",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the snapshot",
+							Description: "Region of the snapshot",
+						},
+						"availability_zone": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "Availability zone of the snapshot",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the snapshot",
+							DeprecationMessage: "Use region and availability_zone.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -141,9 +152,11 @@ type cloudStorageBlockVolumeSnapshotsDataSourceModel struct {
 // snapshotListItemAttrTypes returns the attribute types for a single snapshot item in the list.
 func snapshotListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":          ovhtypes.TfStringType{},
-		"name":        ovhtypes.TfStringType{},
-		"description": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"description":       ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
 			"region":            ovhtypes.TfStringType{},
 			"availability_zone": ovhtypes.TfStringType{},
@@ -243,14 +256,16 @@ func (d *cloudStorageBlockVolumeSnapshotsDataSource) Read(ctx context.Context, r
 		itemObj, diags := types.ObjectValue(
 			snapshotListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
-				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
-				"description":     ovhtypes.TfStringValue{StringValue: types.StringValue(description)},
-				"location":        locObj,
-				"volume_id":       ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)},
-				"size":            types.Int64Value(size),
-				"status":          ovhtypes.TfStringValue{StringValue: types.StringValue(status)},
-				"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
+				"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
+				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
+				"description":       ovhtypes.TfStringValue{StringValue: types.StringValue(description)},
+				"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
+				"availability_zone": nullableTfString(az),
+				"location":          locObj,
+				"volume_id":         ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)},
+				"size":              types.Int64Value(size),
+				"status":            ovhtypes.TfStringValue{StringValue: types.StringValue(status)},
+				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
 			},
 		)
 		resp.Diagnostics.Append(diags...)
