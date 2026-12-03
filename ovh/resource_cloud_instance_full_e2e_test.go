@@ -140,7 +140,7 @@ resource "ovh_cloud_instance" "test" {
   group_id           = ovh_cloud_instance_group.grp.id
   ssh_key_name       = ovh_cloud_ssh_key.key.name
   security_group_ids = [%s]
-  volume_ids         = [%s]
+  volumes            = [%s]
 
   networks = [
     {
@@ -219,7 +219,7 @@ func TestAccCloudInstance_fullStack(t *testing.T) {
 		serviceName, region, imageID, testAccCloudSshKeyPublicKeyA, n,
 		name, flavorID, "",
 		"ovh_cloud_security_group.sg1.id",
-		"ovh_cloud_storage_block_volume.vol1.id",
+		"{ id = ovh_cloud_storage_block_volume.vol1.id }",
 	)
 
 	// Step 2: in-place update — rename, resize, power off, attach vol2, swap SG.
@@ -227,7 +227,7 @@ func TestAccCloudInstance_fullStack(t *testing.T) {
 		serviceName, region, imageID, testAccCloudSshKeyPublicKeyA, n,
 		nameUpdated, flavorID2, "SHUTOFF",
 		"ovh_cloud_security_group.sg2.id",
-		"ovh_cloud_storage_block_volume.vol1.id, ovh_cloud_storage_block_volume.vol2.id",
+		"{ id = ovh_cloud_storage_block_volume.vol1.id }, { id = ovh_cloud_storage_block_volume.vol2.id }",
 	)
 
 	var instanceID string
@@ -261,7 +261,7 @@ func TestAccCloudInstance_fullStack(t *testing.T) {
 					testAccCheckInstanceAnyNetworkAttrSet(rn, "gateway_id"),
 					testAccCheckInstanceAnyNetworkAddressPair(rn, "FLOATING", "ovh_cloud_floating_ip.fip", "id"),
 					// One volume attached to start.
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "1"),
+					resource.TestCheckResourceAttr(rn, "volumes.#", "1"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "1"),
 					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.volumes.*", map[string]string{
 						"name": n.vol1,
@@ -303,7 +303,7 @@ func TestAccCloudInstance_fullStack(t *testing.T) {
 					resource.TestCheckResourceAttr(rn, "power_state", "SHUTOFF"),
 					resource.TestCheckResourceAttr(rn, "current_state.power_state", "SHUTOFF"),
 					// Second volume now attached.
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "2"),
+					resource.TestCheckResourceAttr(rn, "volumes.#", "2"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "2"),
 					// Security group swapped.
 					resource.TestCheckResourceAttr(rn, "security_group_ids.#", "1"),

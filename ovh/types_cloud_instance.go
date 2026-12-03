@@ -28,13 +28,10 @@ type CloudInstanceModel struct {
 	FlavorId ovhtypes.TfStringValue `tfsdk:"flavor_id"`
 
 	// Optional — mutable
-	ImageId    ovhtypes.TfStringValue `tfsdk:"image_id"`
-	PowerState ovhtypes.TfStringValue `tfsdk:"power_state"`
-	Networks   types.List             `tfsdk:"networks"`
-	Volumes    types.List             `tfsdk:"volumes"`
-	// Deprecated, kept for compatibility: ids of the attached volumes, sent
-	// without a role.
-	VolumeIds        ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"volume_ids"`
+	ImageId          ovhtypes.TfStringValue                             `tfsdk:"image_id"`
+	PowerState       ovhtypes.TfStringValue                             `tfsdk:"power_state"`
+	Networks         types.List                                         `tfsdk:"networks"`
+	Volumes          types.List                                         `tfsdk:"volumes"`
 	SecurityGroupIds ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"security_group_ids"`
 	Shares           types.List                                         `tfsdk:"shares"`
 
@@ -316,9 +313,8 @@ const (
 	instanceDescNetworkRefAutoAssign   = "Attach a public interface with a public IP assigned by the platform. Only valid on an entry with no network_id and no ip, and on at most one entry"
 	instanceDescNetworkRefAutoAssignMd = "Attach a public interface with a public IP assigned by the platform. Only valid on an entry with no `network_id` and no `ip`, and on at most one entry"
 
-	instanceDescVolumes       = "Block-storage volumes attached to the instance, each with its role. Adding or removing an entry attaches or detaches the volume; when neither volumes nor volume_ids is set, the current attachments are kept as they are, and an empty volumes list detaches every data volume. To boot from a volume, omit image_id and give one entry the role BOOT: the boot volume can only be chosen at creation, cannot be detached, and is kept when the instance is deleted"
-	instanceDescVolumesMd     = "Block-storage volumes attached to the instance, each with its `role`. Adding or removing an entry attaches or detaches the volume; when neither `volumes` nor `volume_ids` is set, the current attachments are kept as they are, and `volumes = []` detaches every data volume. To boot from a volume, omit `image_id` and give one entry the role `BOOT`: the boot volume can only be chosen at creation, cannot be detached, and is kept when the instance is deleted"
-	instanceDescVolumeIds     = "IDs of block-storage volumes attached to the instance. DEPRECATED: use volumes, which carries the role of each volume. Cannot be combined with volumes. Without image_id, the first volume is the boot volume. Removing the attribute keeps the volumes attached: set volumes = [] to detach every data volume"
+	instanceDescVolumes       = "Block-storage volumes attached to the instance, each with its role. Adding or removing an entry attaches or detaches the volume; when volumes is not set, the current attachments are kept as they are, and an empty volumes list detaches every data volume. To boot from a volume, omit image_id and give one entry the role BOOT: the boot volume can only be chosen at creation, cannot be detached, and is kept when the instance is deleted"
+	instanceDescVolumesMd     = "Block-storage volumes attached to the instance, each with its `role`. Adding or removing an entry attaches or detaches the volume; when `volumes` is not set, the current attachments are kept as they are, and `volumes = []` detaches every data volume. To boot from a volume, omit `image_id` and give one entry the role `BOOT`: the boot volume can only be chosen at creation, cannot be detached, and is kept when the instance is deleted"
 	instanceDescVolumeRefId   = "ID of the block-storage volume"
 	instanceDescVolumeRefRole = "Role of the volume: DATA (default) or BOOT. At most one volume can be BOOT, only when image_id is omitted. Changing which volume is BOOT replaces the instance"
 
@@ -340,7 +336,6 @@ const (
 	instanceDescDsSecurityGroupIds = "IDs of the security groups applied to the instance's interfaces"
 	instanceDescDsShares           = "File storage shares requested to be attached to the instance"
 	instanceDescDsVolumes          = "Block-storage volumes attached to the instance, each with its role (BOOT for the root volume of an instance booted from a volume, DATA for any other volume)"
-	instanceDescDsVolumeIds        = "IDs of every block-storage volume attached to the instance, the boot volume included. DEPRECATED: use volumes, which carries the role of each volume"
 
 	instanceDescShareRefId            = "Identifier of the file storage share to attach. Adding the reference attaches the share to the instance, removing it detaches it"
 	instanceDescShareRefAccessLevel   = "Access level granted to the instance for this share: READ_ONLY or READ_WRITE. Omit it to let the API apply its default (READ_WRITE)"
@@ -633,35 +628,6 @@ func knownString(v ovhtypes.TfStringValue) string {
 	return v.ValueString()
 }
 
-// volumeIdsToAPI converts the deprecated volume_ids list into volume refs with no
-// role: the API reads an omitted role as DATA on creation and keeps the boot
-// volume's role on update.
-func volumeIdsToAPI(list ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]) []CloudInstanceAPIVolumeRef {
-	var out []CloudInstanceAPIVolumeRef
-	for _, id := range customStringListToRefs(list) {
-		out = append(out, CloudInstanceAPIVolumeRef{Id: id.Id})
-	}
-	return out
-}
-
-// volumesPayload builds targetSpec.volumes from whichever attribute the
-// configuration uses: volumes, or the deprecated volume_ids.
-//
-// On creation, volume_ids with no image_id keeps its documented meaning, booting
-// from the first volume: that volume is sent as BOOT, since the API refuses an
-// instance with no boot source. On update no role is sent for volume_ids: the API
-// keeps the stored boot volume.
-func (m *CloudInstanceModel) volumesPayload(create bool) []CloudInstanceAPIVolumeRef {
-	if !m.Volumes.IsNull() && !m.Volumes.IsUnknown() {
-		return volumesToAPI(m.Volumes)
-	}
-	refs := volumeIdsToAPI(m.VolumeIds)
-	if create && len(refs) > 0 && knownString(m.ImageId) == "" {
-		refs[0].Role = instanceVolumeRoleBoot
-	}
-	return refs
-}
-
 // ToCreate builds the create payload including all fields (mutable + immutable).
 func (m *CloudInstanceResourceModel) ToCreate() *CloudInstanceCreatePayload {
 	ts := &CloudInstanceAPITargetSpec{
@@ -691,7 +657,7 @@ func (m *CloudInstanceResourceModel) ToCreate() *CloudInstanceCreatePayload {
 		ts.UserData = m.UserData.ValueString()
 	}
 	ts.Networks = networksToAPI(m.Networks)
-	ts.Volumes = m.volumesPayload(true)
+	ts.Volumes = volumesToAPI(m.Volumes)
 	ts.SecurityGroups = customStringListToRefs(m.SecurityGroupIds)
 	ts.Shares = sharesToAPI(m.Shares)
 
@@ -740,7 +706,7 @@ func (m *CloudInstanceResourceModel) ToUpdate(checksum string, priorUserData ovh
 		Flavor:   CloudInstanceRef{Id: m.FlavorId.ValueString()},
 		UserData: userDataForUpdate(m.UserData, priorUserData),
 		Networks: orEmpty(networksToAPI(m.Networks)),
-		Volumes:  orEmpty(m.volumesPayload(false)),
+		Volumes:  orEmpty(volumesToAPI(m.Volumes)),
 		Shares:   orEmpty(sharesToAPI(m.Shares)),
 		// Not orEmpty: [] is an explicit deny-all, so a plan that carries no list
 		// must not be turned into one. security_group_ids is Optional+Computed and
@@ -847,13 +813,9 @@ func volumeRoleOrData(role string) string {
 	return role
 }
 
-// setVolumeForms fills volumes and the deprecated volume_ids from targetSpec.
-// Both are Optional+Computed views of the same list, so both are always filled.
-//
-// volume_ids is the ids of targetSpec.volumes, boot volume included, in the order
-// the API returns them. With no volume, an attribute the plan set to an empty list
-// stays empty, and is null otherwise.
-func (m *CloudInstanceModel) setVolumeForms(ts *CloudInstanceAPITargetSpec, prior instancePriorSpec) {
+// setVolumes fills volumes from targetSpec. With no volume, a list the plan set
+// to empty stays empty, and is null otherwise.
+func (m *CloudInstanceModel) setVolumes(ts *CloudInstanceAPITargetSpec, prior instancePriorSpec) {
 	if ts == nil {
 		return
 	}
@@ -861,45 +823,27 @@ func (m *CloudInstanceModel) setVolumeForms(ts *CloudInstanceAPITargetSpec, prio
 		if !prior.Volumes.IsNull() && !prior.Volumes.IsUnknown() {
 			m.Volumes = types.ListValueMust(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}, []attr.Value{})
 		}
-		if !prior.VolumeIds.IsNull() && !prior.VolumeIds.IsUnknown() {
-			m.VolumeIds = ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListValueMust(ovhtypes.TfStringType{}, []attr.Value{})}
-		}
 		return
 	}
-	volumes := orderInstanceVolumesLikePrior(prior, ts.Volumes)
-	m.Volumes = buildInstanceVolumesRootList(volumes)
-	ids := make([]attr.Value, len(volumes))
-	for i, v := range volumes {
-		ids[i] = tfStr(v.Id)
-	}
-	m.VolumeIds = ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListValueMust(ovhtypes.TfStringType{}, ids)}
+	m.Volumes = buildInstanceVolumesRootList(orderInstanceVolumesLikePrior(prior, ts.Volumes))
 }
 
 // orderInstanceVolumesLikePrior puts the volumes of targetSpec in the order of
 // the prior plan/state list, by id, like networks and shares: the API does not
 // promise to keep the order it was given, and a configured list must round-trip
-// as is. Whichever attribute the prior fills gives the order, volumes first.
-// Volumes the prior does not know come last, in the API order. A null or unknown
+// as is. Volumes the prior does not know come last, in the API order. A null or unknown
 // prior (import) keeps the API order.
 func orderInstanceVolumesLikePrior(prior instancePriorSpec, apiVolumes []CloudInstanceAPIVolumeRef) []CloudInstanceAPIVolumeRef {
+	if prior.Volumes.IsNull() || prior.Volumes.IsUnknown() {
+		return apiVolumes
+	}
 	var priorIds []string
-	switch {
-	case !prior.Volumes.IsNull() && !prior.Volumes.IsUnknown():
-		for _, elem := range prior.Volumes.Elements() {
-			if obj, ok := elem.(types.Object); ok {
-				if id, ok := obj.Attributes()["id"].(interface{ ValueString() string }); ok {
-					priorIds = append(priorIds, id.ValueString())
-				}
-			}
-		}
-	case !prior.VolumeIds.IsNull() && !prior.VolumeIds.IsUnknown():
-		for _, elem := range prior.VolumeIds.Elements() {
-			if id, ok := elem.(ovhtypes.TfStringValue); ok {
+	for _, elem := range prior.Volumes.Elements() {
+		if obj, ok := elem.(types.Object); ok {
+			if id, ok := obj.Attributes()["id"].(interface{ ValueString() string }); ok {
 				priorIds = append(priorIds, id.ValueString())
 			}
 		}
-	default:
-		return apiVolumes
 	}
 	byId := make(map[string]int, len(apiVolumes))
 	for i, v := range apiVolumes {
@@ -1170,19 +1114,17 @@ func buildInstanceSharesRootList(prior types.List, ts *CloudInstanceAPITargetSpe
 // merged model shaped like the configuration: list order and optionals the user
 // omitted but the API resolves and echoes back.
 type instancePriorSpec struct {
-	Networks  types.List
-	Shares    types.List
-	Volumes   types.List
-	VolumeIds ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]
+	Networks types.List
+	Shares   types.List
+	Volumes  types.List
 }
 
 // priorSpec snapshots the config-shaped values before a merge overwrites them.
 func (m *CloudInstanceModel) priorSpec() instancePriorSpec {
 	return instancePriorSpec{
-		Networks:  m.Networks,
-		Shares:    m.Shares,
-		Volumes:   m.Volumes,
-		VolumeIds: m.VolumeIds,
+		Networks: m.Networks,
+		Shares:   m.Shares,
+		Volumes:  m.Volumes,
 	}
 }
 
@@ -1215,7 +1157,6 @@ func (m *CloudInstanceModel) MergeWith(ctx context.Context, response *CloudInsta
 	m.Networks = types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()})
 	m.Shares = types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()})
 	m.Volumes = types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()})
-	m.VolumeIds = ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListNull(ovhtypes.TfStringType{})}
 	m.SecurityGroupIds = ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListNull(ovhtypes.TfStringType{})}
 
 	if response.TargetSpec != nil {
@@ -1247,8 +1188,7 @@ func (m *CloudInstanceModel) MergeWith(ctx context.Context, response *CloudInsta
 		m.Networks = buildInstanceNetworksRootList(prior.Networks, ts)
 		m.Shares = buildInstanceSharesRootList(prior.Shares, ts)
 
-		// volumes and volume_ids from targetSpec, both Optional+Computed.
-		m.setVolumeForms(ts, prior)
+		m.setVolumes(ts, prior)
 
 		// security_group_ids is Optional+Computed: an omitted attribute is resolved
 		// server-side to the project's default security group, and an explicit empty

@@ -199,8 +199,7 @@ resource "ovh_cloud_instance" "test" {
 
 // testAccCloudInstanceConfigBootFromVolume renders a bootable block volume
 // (created from a Glance image) plus an instance that boots from it, with no
-// image_id. volumesBlock is the HCL of the attribute under test: volume_ids
-// (deprecated) or volumes.
+// image_id, declared by the volumes HCL in volumesBlock.
 func testAccCloudInstanceConfigBootFromVolume(serviceName, region, flavorID, glanceImageID, volName, name, volumesBlock string) string {
 	return fmt.Sprintf(`
 resource "ovh_cloud_storage_block_volume" "boot" {
@@ -231,7 +230,7 @@ resource "ovh_cloud_instance" "test" {
 
 // testAccCloudInstanceConfigBootAndDataVolumes renders a bootable block volume
 // (created from a Glance image), a data volume, and an instance with no image_id
-// that declares them with volumesBlock (volume_ids or volumes).
+// that declares them with the volumes HCL in volumesBlock.
 func testAccCloudInstanceConfigBootAndDataVolumes(serviceName, region, flavorID, glanceImageID, bootName, dataName, name, volumesBlock string) string {
 	return fmt.Sprintf(`
 resource "ovh_cloud_storage_block_volume" "boot" {
@@ -549,8 +548,7 @@ func TestAccCloudInstance_powerState(t *testing.T) {
 // read back. The bootable source image is resolved from the reference API.
 //
 // With withImport, a last step imports the instance and verifies the imported
-// state against the applied one: an import fills both volumes and the deprecated
-// volume_ids, whichever one the configuration declares.
+// state against the applied one.
 func testAccCloudInstanceBootFromVolume(t *testing.T, volumesBlock string, withImport bool, extra ...resource.TestCheckFunc) {
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
@@ -599,35 +597,25 @@ func testAccCloudInstanceBootFromVolume(t *testing.T, volumesBlock string, withI
 	})
 }
 
-// The deprecated volume_ids keeps booting from its first volume.
-func TestAccCloudInstance_bootFromVolume(t *testing.T) {
-	testAccCloudInstanceBootFromVolume(t, `volume_ids = [ovh_cloud_storage_block_volume.boot.id]`, true,
-		resource.TestCheckResourceAttr("ovh_cloud_instance.test", "volume_ids.#", "1"),
-		resource.TestCheckResourceAttr("ovh_cloud_instance.test", "volumes.#", "1"),
-	)
-}
-
 func TestAccCloudInstance_bootFromVolumes(t *testing.T) {
 	testAccCloudInstanceBootFromVolume(t, `volumes = [{ id = ovh_cloud_storage_block_volume.boot.id, role = "BOOT" }]`, true,
 		resource.TestCheckResourceAttr("ovh_cloud_instance.test", "volumes.0.role", "BOOT"),
-		resource.TestCheckResourceAttr("ovh_cloud_instance.test", "volume_ids.#", "1"),
 	)
 }
 
-// TestAccCloudInstance_volumeIdsToVolumes moves a boot-from-volume instance from
-// the deprecated volume_ids to volumes, with the role BOOT on the same volume. The
-// boot volume does not change, so this must not replace the instance, which is the
-// destructive path ModifyPlan exists to avoid. The roles
-// the API reports must match the configuration, DATA included, so that no plan is
-// left once applied. A last step imports the instance, which fills volumes.
-func TestAccCloudInstance_volumeIdsToVolumes(t *testing.T) {
+// TestAccCloudInstance_bootAndDataVolumes boots an instance from a volume next to
+// a data volume. The roles the API reports must match the configuration, DATA
+// included, so that no plan is left once applied. Leaving the role out on the
+// boot volume must not replace the instance, which is the destructive path
+// ModifyPlan exists to avoid. A last step imports the instance, which fills volumes.
+func TestAccCloudInstance_bootAndDataVolumes(t *testing.T) {
 	const rn = "ovh_cloud_instance.test"
 
 	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
 	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
 	flavorID := resolveInstanceFlavorID(t, serviceName, region, testAccInstanceFlavorName)
 	glanceImageID := resolveInstanceImageID(t, serviceName, region, testAccInstanceImageName)
-	name := acctest.RandomWithPrefix("test-inst-vol-migr")
+	name := acctest.RandomWithPrefix("test-inst-boot-data")
 	bootName := acctest.RandomWithPrefix("test-vol-boot")
 	dataName := acctest.RandomWithPrefix("test-vol-data")
 
@@ -651,27 +639,11 @@ func TestAccCloudInstance_volumeIdsToVolumes(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				// With no image_id, the first volume of volume_ids is the boot volume.
-				Config: cfg(`volume_ids = [ovh_cloud_storage_block_volume.boot.id, ovh_cloud_storage_block_volume.data.id]`),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					observedRoles,
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "2"),
-					resource.TestCheckResourceAttr(rn, "volumes.#", "2"),
-					captureInstanceID(rn, &instanceID),
-				),
-			},
-			{
 				Config: cfg(`volumes = [
     { id = ovh_cloud_storage_block_volume.boot.id, role = "BOOT" },
     { id = ovh_cloud_storage_block_volume.data.id },
   ]`),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					// Never a replacement. volumes already holds the same volumes in
-					// the state, computed from the API while volume_ids was used, so
-					// the migration changes nothing: a no-op.
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionNoop),
-					},
 					// role is Optional+Computed with a default: once applied, the roles
 					// the API reports must leave nothing to change.
 					PostApplyPreRefresh:  []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
@@ -682,8 +654,6 @@ func TestAccCloudInstance_volumeIdsToVolumes(t *testing.T) {
 					resource.TestCheckResourceAttr(rn, "volumes.#", "2"),
 					resource.TestCheckResourceAttr(rn, "volumes.0.role", "BOOT"),
 					resource.TestCheckResourceAttr(rn, "volumes.1.role", "DATA"),
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "2"),
-					// Fails if the instance was replaced: its id would change.
 					captureInstanceID(rn, &instanceID),
 				),
 			},
@@ -747,11 +717,6 @@ resource "ovh_cloud_instance" "test" {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{
-				Config:      cfg("volumes = [{ id = \"a\" }]\n  volume_ids = [\"b\"]"),
-				PlanOnly:    true,
-				ExpectError: regexp.MustCompile(`volumes cannot be combined with volume_ids`),
-			},
 			{
 				Config:      cfg("image_id = \"img\"\n  volumes = [{ id = \"a\", role = \"BOOT\" }]"),
 				PlanOnly:    true,

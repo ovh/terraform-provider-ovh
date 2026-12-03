@@ -60,7 +60,7 @@ resource "ovh_cloud_instance" "test" {
   name         = "%s"
   flavor_id    = "%s"
   image_id     = "%s"
-  volume_ids   = [%s]
+  volumes      = [%s]
 
   networks = [
     { auto_assign_public_ip = true },
@@ -76,10 +76,10 @@ resource "ovh_cloud_instance" "test" {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: instance("ovh_cloud_storage_block_volume.vol1.id, ovh_cloud_storage_block_volume.vol2.id"),
+				Config: instance("{ id = ovh_cloud_storage_block_volume.vol1.id }, { id = ovh_cloud_storage_block_volume.vol2.id }"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(rn, "resource_status", "READY"),
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "2"),
+					resource.TestCheckResourceAttr(rn, "volumes.#", "2"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "2"),
 					// Both attached volumes surface (order-independent) with size.
 					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.volumes.*", map[string]string{
@@ -96,14 +96,14 @@ resource "ovh_cloud_instance" "test" {
 			},
 			{
 				// Detach the second volume — in-place update.
-				Config: instance("ovh_cloud_storage_block_volume.vol1.id"),
+				Config: instance("{ id = ovh_cloud_storage_block_volume.vol1.id }"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
 					},
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "1"),
+					resource.TestCheckResourceAttr(rn, "volumes.#", "1"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "1"),
 					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.volumes.*", map[string]string{
 						"name": volName1,
@@ -190,7 +190,6 @@ resource "ovh_cloud_instance" "test" {
 					resource.TestCheckResourceAttr(rn, "volumes.#", "1"),
 					resource.TestCheckResourceAttr(rn, "volumes.0.role", "DATA"),
 					resource.TestCheckResourceAttrPair(rn, "volumes.0.id", "ovh_cloud_storage_block_volume.vol1", "id"),
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "1"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "1"),
 					captureInstanceID(rn, &instanceID),
 				),
@@ -204,7 +203,6 @@ resource "ovh_cloud_instance" "test" {
 					resource.TestCheckResourceAttrPair(rn, "volumes.0.id", "ovh_cloud_storage_block_volume.vol1", "id"),
 					resource.TestCheckResourceAttrPair(rn, "volumes.1.id", "ovh_cloud_storage_block_volume.vol2", "id"),
 					resource.TestCheckResourceAttr(rn, "volumes.1.role", "DATA"),
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "2"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "2"),
 					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.volumes.*", map[string]string{"name": volName2, "role": "DATA"}),
 					captureInstanceID(rn, &instanceID),
@@ -216,7 +214,6 @@ resource "ovh_cloud_instance" "test" {
 				ConfigPlanChecks: update(rn),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(rn, "volumes.#", "0"),
-					resource.TestCheckResourceAttr(rn, "volume_ids.#", "0"),
 					resource.TestCheckResourceAttr(rn, "current_state.volumes.#", "0"),
 					captureInstanceID(rn, &instanceID),
 				),

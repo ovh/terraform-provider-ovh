@@ -59,29 +59,20 @@ func (r *cloudInstanceResource) Configure(ctx context.Context, req resource.Conf
 var instanceMutableAttrs = MutableAttrs{
 	Strings:           []string{"name", "flavor_id", "image_id", "power_state", "user_data"},
 	Lists:             []string{"networks", "shares", "volumes"},
-	CustomStringLists: []string{"volume_ids", "security_group_ids"},
+	CustomStringLists: []string{"security_group_ids"},
 }
 
 // ValidateConfig enforces the volume rules the API would otherwise reject at
-// apply: volumes and the deprecated volume_ids cannot be mixed, at most one volume
-// is BOOT, and an image_id excludes a boot volume.
+// apply: at most one volume is BOOT, and an image_id excludes a boot volume.
 func (r *cloudInstanceResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var volumes types.List
-	var volumeIds ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]
 	var imageId ovhtypes.TfStringValue
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("volumes"), &volumes)...)
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("volume_ids"), &volumeIds)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("image_id"), &imageId)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// A null is "not set"; an unknown may still turn out to be set, so only a
-	// known value counts as a conflict.
-	if !volumes.IsNull() && !volumes.IsUnknown() && !volumeIds.IsNull() && !volumeIds.IsUnknown() {
-		resp.Diagnostics.AddAttributeError(path.Root("volumes"), "Conflicting volume attributes",
-			"volumes cannot be combined with volume_ids. Use volumes alone: it gives each volume a role.")
-	}
 	if !volumes.IsUnknown() {
 		boots := bootVolumeIds(volumes)
 		if len(boots) > 1 {
@@ -101,9 +92,6 @@ func (r *cloudInstanceResource) ValidateConfig(ctx context.Context, req resource
 // It never plans a replacement it cannot vouch for, since the instance would be
 // destroyed before a creation the API may refuse:
 //
-//   - The deprecated volume_ids never replaces the instance. It carries no role,
-//     and on update the API keeps the stored boot volume, as before volumes
-//     existed.
 //   - The current boot volume must be known: the BOOT volume of the state, or none
 //     when the state has an image_id. A state with neither does not tell (written
 //     before volumes existed, or an instance whose boot volume the API could not
@@ -207,23 +195,20 @@ func (r *cloudInstanceResource) ModifyPlan(ctx context.Context, req resource.Mod
 // entry. A creation with neither is refused by the API: ValidateConfig cannot see
 // it, since image_id is Optional+Computed and may be null in a configuration that
 // relies on the state. It matters most for the create plan of a replacement,
-// which Terraform makes with no prior state once the instance is destroyed. The
-// deprecated volume_ids keeps its rule: its first volume boots.
+// which Terraform makes with no prior state once the instance is destroyed.
 //
 // The values come from the configuration: with no state, the plan holds unknown
 // for every Optional+Computed attribute the configuration leaves out, and an
 // unknown image_id would hide the very case this check exists for.
 func (r *cloudInstanceResource) modifyCreatePlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	var volumes types.List
-	var volumeIds ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]
 	var imageId ovhtypes.TfStringValue
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("volumes"), &volumes)...)
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("volume_ids"), &volumeIds)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("image_id"), &imageId)...)
-	if resp.Diagnostics.HasError() || imageId.IsUnknown() || volumes.IsUnknown() || volumeIds.IsUnknown() {
+	if resp.Diagnostics.HasError() || imageId.IsUnknown() || volumes.IsUnknown() {
 		return
 	}
-	if !imageId.IsNull() || !volumeIds.IsNull() || volumes.IsNull() {
+	if !imageId.IsNull() || volumes.IsNull() {
 		return
 	}
 	for _, ref := range plannedVolumeRefs(volumes) {
@@ -357,21 +342,12 @@ func (r *cloudInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					},
 				},
 			},
-			"volume_ids": schema.ListAttribute{
-				CustomType:          ovhtypes.NewTfListNestedType[ovhtypes.TfStringValue](ctx),
-				Optional:            true,
-				Computed:            true,
-				Description:         instanceDescVolumeIds,
-				MarkdownDescription: instanceDescVolumeIds,
-				PlanModifiers:       []planmodifier.List{derivedVolumeList("volumes")},
-				DeprecationMessage:  "Use volumes, which gives each volume a role. volume_ids alone keeps working: without image_id, its first volume is the boot volume. Removing the attribute keeps the volumes attached: set volumes = [] to detach every data volume.",
-			},
 			"volumes": schema.ListNestedAttribute{
 				Optional:            true,
 				Computed:            true,
 				Description:         instanceDescVolumes,
 				MarkdownDescription: instanceDescVolumesMd,
-				PlanModifiers:       []planmodifier.List{derivedVolumeList("volume_ids")},
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"id": schema.StringAttribute{
