@@ -404,8 +404,10 @@ func buildCloudAdditionalIPCurrentStateObject(ctx context.Context, state *CloudA
 // floating IP element of the plural datasource list.
 func CloudFloatingIPListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":          ovhtypes.TfStringType{},
-		"description": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"description":       ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: cloudPublicIPLocationAttrTypes(),
 		},
@@ -469,10 +471,18 @@ func CloudAdditionalIPListItemAttrTypes() map[string]attr.Type {
 // for nested objects.
 func buildCloudFloatingIPListItemObject(ctx context.Context, response *CloudFloatingIPAPIResponse) basetypes.ObjectValue {
 	descriptionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	azVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	locationVal := types.ObjectNull(cloudPublicIPLocationAttrTypes())
 
 	if response.TargetSpec != nil {
 		descriptionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Description)}
+		if location := response.TargetSpec.Location; location != nil {
+			regionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(location.Region)}
+			if location.AvailabilityZone != "" {
+				azVal = ovhtypes.TfStringValue{StringValue: types.StringValue(location.AvailabilityZone)}
+			}
+		}
 		locationVal = buildCloudPublicIPLocationObject(response.TargetSpec.Location)
 	}
 
@@ -486,15 +496,17 @@ func buildCloudFloatingIPListItemObject(ctx context.Context, response *CloudFloa
 	obj, _ := types.ObjectValue(
 		CloudFloatingIPListItemAttrTypes(),
 		map[string]attr.Value{
-			"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(response.ID)},
-			"description":     descriptionVal,
-			"location":        locationVal,
-			"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
-			"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
-			"updated_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
-			"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
-			"current_state":   currentStateVal,
-			"current_tasks":   buildCloudPublicIPCurrentTasksList(response.CurrentTasks),
+			"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(response.ID)},
+			"description":       descriptionVal,
+			"region":            regionVal,
+			"availability_zone": azVal,
+			"location":          locationVal,
+			"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
+			"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
+			"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
+			"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
+			"current_state":     currentStateVal,
+			"current_tasks":     buildCloudPublicIPCurrentTasksList(response.CurrentTasks),
 		},
 	)
 

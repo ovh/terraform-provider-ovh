@@ -31,7 +31,8 @@ The following arguments are supported:
 The following attributes are exported:
 
 * `name` - Snapshot name.
-* `location` - Location of the snapshot:
+* `region` - Region.
+* `location` - **Deprecated**: use `region` instead. Location of the snapshot:
   * `region` - Region.
 * `instance_id` - ID of the snapshotted instance.
 * `min_disk` - Minimum disk size in GB required to boot.

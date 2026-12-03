@@ -24,7 +24,8 @@ data "ovh_cloud_storage_block_volume_backup" "backup" {
 
 * `name` - Backup name.
 * `description` - Backup description.
-* `location` - Location of the backup:
+* `region` - Region of the backup.
+* `location` - **Deprecated**: use `region` instead. Location of the backup:
   * `region` - Region.
 * `volume_id` - ID of the backed-up volume.
 * `size` - Size of the backup in GB.

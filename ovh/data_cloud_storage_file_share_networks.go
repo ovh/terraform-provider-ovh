@@ -83,17 +83,19 @@ type cloudStorageFileShareNetworksDataSourceModel struct {
 // fileShareNetworkListItemAttrTypes returns the attribute types for a single share network item in the list.
 func fileShareNetworkListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":              ovhtypes.TfStringType{},
-		"name":            ovhtypes.TfStringType{},
-		"description":     ovhtypes.TfStringType{},
-		"network_id":      ovhtypes.TfStringType{},
-		"subnet_id":       ovhtypes.TfStringType{},
-		"location":        types.ObjectType{AttrTypes: fileShareNetworkLocationAttrTypes()},
-		"checksum":        ovhtypes.TfStringType{},
-		"created_at":      ovhtypes.TfStringType{},
-		"updated_at":      ovhtypes.TfStringType{},
-		"resource_status": ovhtypes.TfStringType{},
-		"current_state":   types.ObjectType{AttrTypes: FileShareNetworkCurrentStateAttrTypes()},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"description":       ovhtypes.TfStringType{},
+		"network_id":        ovhtypes.TfStringType{},
+		"subnet_id":         ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
+		"location":          types.ObjectType{AttrTypes: fileShareNetworkLocationAttrTypes()},
+		"checksum":          ovhtypes.TfStringType{},
+		"created_at":        ovhtypes.TfStringType{},
+		"updated_at":        ovhtypes.TfStringType{},
+		"resource_status":   ovhtypes.TfStringType{},
+		"current_state":     types.ObjectType{AttrTypes: FileShareNetworkCurrentStateAttrTypes()},
 	}
 }
 
@@ -147,17 +149,19 @@ func (d *cloudStorageFileShareNetworksDataSource) Read(ctx context.Context, req 
 		obj, diags := types.ObjectValue(
 			fileShareNetworkListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":              item.Id,
-				"name":            item.Name,
-				"description":     item.Description,
-				"network_id":      item.NetworkId,
-				"subnet_id":       item.SubnetId,
-				"location":        item.Location,
-				"checksum":        item.Checksum,
-				"created_at":      item.CreatedAt,
-				"updated_at":      item.UpdatedAt,
-				"resource_status": item.ResourceStatus,
-				"current_state":   item.CurrentState,
+				"id":                item.Id,
+				"name":              item.Name,
+				"description":       item.Description,
+				"network_id":        item.NetworkId,
+				"subnet_id":         item.SubnetId,
+				"region":            item.Region,
+				"availability_zone": item.AvailabilityZone,
+				"location":          item.Location,
+				"checksum":          item.Checksum,
+				"created_at":        item.CreatedAt,
+				"updated_at":        item.UpdatedAt,
+				"resource_status":   item.ResourceStatus,
+				"current_state":     item.CurrentState,
 			},
 		)
 		resp.Diagnostics.Append(diags...)

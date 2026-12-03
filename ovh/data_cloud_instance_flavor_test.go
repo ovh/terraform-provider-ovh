@@ -32,6 +32,7 @@ data "ovh_cloud_instance_flavor" "test" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_flavor.test", "vcpus"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_instance_flavor.test", "ram"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_instance_flavor.test", "location.region", region),
+					resource.TestCheckResourceAttr("data.ovh_cloud_instance_flavor.test", "region", region),
 				),
 			},
 		},

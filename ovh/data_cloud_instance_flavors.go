@@ -109,16 +109,18 @@ func (d *cloudInstanceFlavorsDataSource) Read(ctx context.Context, req datasourc
 		var m CloudInstanceFlavorModel
 		m.MergeWith(ctx, &responseData[i])
 		obj, diags := types.ObjectValue(instanceFlavorItemAttrTypes(), map[string]attr.Value{
-			"id":          m.Id,
-			"name":        m.Name,
-			"vcpus":       m.Vcpus,
-			"ram":         m.Ram,
-			"disk":        m.Disk,
-			"swap":        m.Swap,
-			"ephemeral":   m.Ephemeral,
-			"is_public":   m.IsPublic,
-			"description": m.Description,
-			"location":    m.Location,
+			"id":                m.Id,
+			"name":              m.Name,
+			"vcpus":             m.Vcpus,
+			"ram":               m.Ram,
+			"disk":              m.Disk,
+			"swap":              m.Swap,
+			"ephemeral":         m.Ephemeral,
+			"is_public":         m.IsPublic,
+			"description":       m.Description,
+			"region":            m.Region,
+			"availability_zone": m.AvailabilityZone,
+			"location":          m.Location,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

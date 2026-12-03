@@ -33,7 +33,9 @@ The following attributes are exported:
 * `created_at` - Creation date of the secret.
 * `updated_at` - Last update date of the secret.
 * `resource_status` - Secret readiness status.
-* `location` - Location of the secret:
+* `region` - Region of the secret.
+* `availability_zone` - Availability zone of the secret. Not set when the secret has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the secret:
   * `region` - Region of the secret.
   * `availability_zone` - Availability zone of the secret.
 * `name` - Name of the secret.

@@ -47,6 +47,7 @@ data "ovh_cloud_gateways" "test" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_gateways.test", "service_name", serviceName),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_gateways.test", "gateways.#"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_gateways.test", "gateways.0.region"),
 				),
 			},
 		},

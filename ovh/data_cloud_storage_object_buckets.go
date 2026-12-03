@@ -87,6 +87,7 @@ func storageObjectBucketListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":              ovhtypes.TfStringType{},
 		"name":            ovhtypes.TfStringType{},
+		"region":          ovhtypes.TfStringType{},
 		"location":        types.ObjectType{AttrTypes: StorageObjectBucketLocationAttrTypes()},
 		"owner_user_id":   ovhtypes.TfStringType{},
 		"encryption":      types.ObjectType{AttrTypes: StorageObjectBucketEncryptionAttrTypes()},
@@ -154,6 +155,7 @@ func (d *cloudStorageObjectBucketsDataSource) Read(ctx context.Context, req data
 			map[string]attr.Value{
 				"id":              item.Id,
 				"name":            item.Name,
+				"region":          item.Region,
 				"location":        item.Location,
 				"owner_user_id":   item.OwnerUserId,
 				"encryption":      item.Encryption,

@@ -88,9 +88,15 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Schema(ctx context.Context, r
 							Computed:    true,
 							Description: "Backup description",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the backup",
+							Description: "Region of the backup",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the backup",
+							DeprecationMessage: "Use region.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -139,6 +145,7 @@ func backupListItemAttrTypes() map[string]attr.Type {
 		"id":          ovhtypes.TfStringType{},
 		"name":        ovhtypes.TfStringType{},
 		"description": ovhtypes.TfStringType{},
+		"region":      ovhtypes.TfStringType{},
 		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
 			"region": ovhtypes.TfStringType{},
 		}},
@@ -228,6 +235,7 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(b.Id)},
 				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"description":     ovhtypes.TfStringValue{StringValue: types.StringValue(description)},
+				"region":          ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
 				"location":        locObj,
 				"volume_id":       ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)},
 				"size":            types.Int64Value(size),

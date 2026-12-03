@@ -83,7 +83,9 @@ func (d *cloudKeyManagerSecretsDataSource) Schema(ctx context.Context, req datas
 							Computed:    true,
 							Description: "Secret readiness status",
 						},
-						"location": keyManagerLocationDataSourceSchema(),
+						"region":            keyManagerRegionDataSourceSchema(),
+						"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
+						"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 						"name": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -131,10 +133,12 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 		name := ""
 		secretType := ""
 		locationObj := types.ObjectNull(keyManagerLocationAttrTypes())
+		region, availabilityZone := keyManagerRootLocation(nil)
 		if s.TargetSpec != nil {
 			name = s.TargetSpec.Name
 			secretType = s.TargetSpec.SecretType
 			locationObj = buildKeyManagerLocationObject(s.TargetSpec.Location)
+			region, availabilityZone = keyManagerRootLocation(s.TargetSpec.Location)
 		}
 
 		var currentStateObj types.Object
@@ -147,15 +151,17 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 		itemObj, _ := types.ObjectValue(
 			KeyManagerSecretListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
-				"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.Checksum)},
-				"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(s.CreatedAt)},
-				"updated_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(s.UpdatedAt)},
-				"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
-				"location":        locationObj,
-				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
-				"secret_type":     ovhtypes.TfStringValue{StringValue: types.StringValue(secretType)},
-				"current_state":   currentStateObj,
+				"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
+				"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(s.Checksum)},
+				"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.CreatedAt)},
+				"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.UpdatedAt)},
+				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
+				"region":            region,
+				"availability_zone": availabilityZone,
+				"location":          locationObj,
+				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
+				"secret_type":       ovhtypes.TfStringValue{StringValue: types.StringValue(secretType)},
+				"current_state":     currentStateObj,
 			},
 		)
 		secretValues = append(secretValues, itemObj)

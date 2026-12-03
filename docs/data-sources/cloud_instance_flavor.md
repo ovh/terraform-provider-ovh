@@ -47,6 +47,8 @@ The following attributes are exported:
 * `ephemeral` - Size of the flavor's ephemeral disk in GB. Ephemeral storage is transient: its contents do not survive a rebuild or deletion of the instance. Zero when the flavor provides no ephemeral disk.
 * `is_public` - Whether the flavor is publicly available to the project. Private flavors are only visible to the projects they have been explicitly shared with.
 * `description` - Free-form description of the flavor as reported by the backend. May be empty when no description is advertised for this flavor.
-* `location` - Region (and, where applicable, availability zone) where this flavor is offered. The flavor catalog is per-region: a flavor returned for one region is not guaranteed to exist, or to carry the same characteristics, in another:
+* `region` - Region code.
+* `availability_zone` - Availability zone within the region.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Region (and, where applicable, availability zone) where this flavor is offered. The flavor catalog is per-region: a flavor returned for one region is not guaranteed to exist, or to carry the same characteristics, in another:
   * `region` - Region code.
   * `availability_zone` - Availability zone within the region.

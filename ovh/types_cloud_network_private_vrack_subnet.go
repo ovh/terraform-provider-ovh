@@ -12,11 +12,13 @@ import (
 // CloudSubnetModel represents the Terraform model for the subnet resource
 type CloudSubnetModel struct {
 	// Required
-	ServiceName ovhtypes.TfStringValue `tfsdk:"service_name"`
-	NetworkId   ovhtypes.TfStringValue `tfsdk:"network_id"`
-	Name        ovhtypes.TfStringValue `tfsdk:"name"`
-	CIDR        ovhtypes.TfStringValue `tfsdk:"cidr"`
-	Location    types.Object           `tfsdk:"location"`
+	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
+	NetworkId        ovhtypes.TfStringValue `tfsdk:"network_id"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	CIDR             ovhtypes.TfStringValue `tfsdk:"cidr"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
 
 	// Optional
 	Description     ovhtypes.TfStringValue `tfsdk:"description"`
@@ -59,7 +61,8 @@ type CloudSubnetAPICurrentState struct {
 }
 
 type CloudSubnetAPILocation struct {
-	Region string `json:"region"`
+	Region           string `json:"region"`
+	AvailabilityZone string `json:"availabilityZone,omitempty"`
 }
 
 type CloudSubnetAPIHostRoute struct {
@@ -125,17 +128,19 @@ func (m *CloudSubnetModel) MergeWith(ctx context.Context, response *CloudSubnetA
 
 	// network_id is a path parameter, not part of targetSpec: it keeps the config value.
 	m.Location = types.ObjectNull(subnetDataLocationAttrTypes())
+	m.Region, m.AvailabilityZone = subnetRegionAndAZ(nil)
 	m.HostRoutes = buildSubnetHostRoutesList(nil)
 	if response.TargetSpec != nil {
 		// Required fields, always set from targetSpec
 		m.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
 		m.CIDR = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.CIDR)}
 
+		m.Region, m.AvailabilityZone = subnetRegionAndAZ(response.TargetSpec.Location)
 		if response.TargetSpec.Location != nil {
 			m.Location, _ = types.ObjectValue(
 				subnetDataLocationAttrTypes(),
 				map[string]attr.Value{
-					"region": ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)},
+					"region": m.Region,
 				},
 			)
 		} else {
@@ -214,6 +219,19 @@ func subnetDataLocationAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"region": ovhtypes.TfStringType{},
 	}
+}
+
+func subnetRegionAndAZ(location *CloudSubnetAPILocation) (ovhtypes.TfStringValue, ovhtypes.TfStringValue) {
+	region := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	availabilityZone := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	if location == nil {
+		return region, availabilityZone
+	}
+	region = ovhtypes.TfStringValue{StringValue: types.StringValue(location.Region)}
+	if location.AvailabilityZone != "" {
+		availabilityZone = ovhtypes.TfStringValue{StringValue: types.StringValue(location.AvailabilityZone)}
+	}
+	return region, availabilityZone
 }
 
 func buildSubnetCurrentStateObject(state *CloudSubnetAPICurrentState) basetypes.ObjectValue {

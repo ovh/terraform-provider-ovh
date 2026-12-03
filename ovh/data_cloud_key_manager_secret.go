@@ -63,6 +63,28 @@ func keyManagerLocationDataSourceSchema() schema.SingleNestedAttribute {
 	}
 }
 
+func keyManagerDeprecatedLocationDataSourceSchema() schema.SingleNestedAttribute {
+	location := keyManagerLocationDataSourceSchema()
+	location.DeprecationMessage = "Use region and availability_zone."
+	return location
+}
+
+func keyManagerRegionDataSourceSchema() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:  ovhtypes.TfStringType{},
+		Computed:    true,
+		Description: "Region",
+	}
+}
+
+func keyManagerAvailabilityZoneDataSourceSchema() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:  ovhtypes.TfStringType{},
+		Computed:    true,
+		Description: "Availability zone",
+	}
+}
+
 // keyManagerSecretDataSourceCurrentStateSchema returns the schema for the
 // computed current_state nested object, reused by the singular and plural
 // secret data sources.
@@ -157,7 +179,9 @@ func (d *cloudKeyManagerSecretDataSource) Schema(ctx context.Context, req dataso
 				Computed:    true,
 				Description: "Secret readiness status",
 			},
-			"location": keyManagerLocationDataSourceSchema(),
+			"region":            keyManagerRegionDataSourceSchema(),
+			"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
+			"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 			"name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,

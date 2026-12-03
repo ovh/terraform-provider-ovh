@@ -24,7 +24,8 @@ data "ovh_cloud_storage_swift_container" "container" {
 
 * `id` - Container identifier.
 * `name` - Container name.
-* `location` - Target region of the container:
+* `region` - Region identifier hosting the container.
+* `location` - Target region of the container. **Deprecated**: use `region` instead. Contains:
   * `region` - Region identifier.
 * `archive` - Whether the container uses the Public Cloud Archive storage policy.
 * `type` - Access type of the container (`PRIVATE`, `PUBLIC`, `STATIC`).
