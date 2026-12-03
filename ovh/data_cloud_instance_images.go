@@ -121,7 +121,6 @@ func (d *cloudInstanceImagesDataSource) Read(ctx context.Context, req datasource
 			"updated_at":        m.UpdatedAt,
 			"region":            m.Region,
 			"availability_zone": m.AvailabilityZone,
-			"location":          m.Location,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

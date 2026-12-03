@@ -46,19 +46,6 @@ const (
 	instanceCatalogLocationAZDescription     = "Availability zone within the region"
 )
 
-func instanceCatalogLocationDataSourceAttribute(description string) schema.SingleNestedAttribute {
-	return schema.SingleNestedAttribute{
-		Computed:            true,
-		Description:         description,
-		MarkdownDescription: description,
-		DeprecationMessage:  "Use region and availability_zone.",
-		Attributes: map[string]schema.Attribute{
-			"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
-			"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
-		},
-	}
-}
-
 func instanceCatalogStringDataSourceAttribute(description string) schema.StringAttribute {
 	return schema.StringAttribute{
 		CustomType:          ovhtypes.TfStringType{},
@@ -123,9 +110,6 @@ func instanceFlavorDataSourceAttributes() map[string]schema.Attribute {
 		},
 		"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
 		"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
-		"location": instanceCatalogLocationDataSourceAttribute(
-			"Region (and, where applicable, availability zone) where this flavor is offered. The flavor catalog is per-region: a flavor returned for one region is not guaranteed to exist, or to carry the same characteristics, in another.",
-		),
 	}
 }
 

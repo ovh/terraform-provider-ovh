@@ -134,15 +134,6 @@ func FileShareCreateFromAttrTypes() map[string]attr.Type {
 	}
 }
 
-// fileShareLocationAttrTypes returns the attr types for the root-level location
-// object exposed by the file share data sources.
-func fileShareLocationAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"region":            ovhtypes.TfStringType{},
-		"availability_zone": ovhtypes.TfStringType{},
-	}
-}
-
 // ToCreate converts the Terraform model to the API create payload
 func (m *CloudStorageFileShareModel) ToCreate(ctx context.Context) *CloudStorageFileShareCreatePayload {
 	target := &CloudStorageFileShareAPITargetSpec{

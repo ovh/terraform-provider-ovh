@@ -43,7 +43,7 @@ func (d *cloudKeyManagerSecretDataSource) Configure(_ context.Context, req datas
 }
 
 // keyManagerLocationDataSourceSchema returns the schema for the computed
-// nested location object, reused by the key manager data sources.
+// current_state location object, reused by the key manager data sources.
 func keyManagerLocationDataSourceSchema() schema.SingleNestedAttribute {
 	return schema.SingleNestedAttribute{
 		Computed:    true,
@@ -61,12 +61,6 @@ func keyManagerLocationDataSourceSchema() schema.SingleNestedAttribute {
 			},
 		},
 	}
-}
-
-func keyManagerDeprecatedLocationDataSourceSchema() schema.SingleNestedAttribute {
-	location := keyManagerLocationDataSourceSchema()
-	location.DeprecationMessage = "Use region and availability_zone."
-	return location
 }
 
 func keyManagerRegionDataSourceSchema() schema.StringAttribute {
@@ -181,7 +175,6 @@ func (d *cloudKeyManagerSecretDataSource) Schema(ctx context.Context, req dataso
 			},
 			"region":            keyManagerRegionDataSourceSchema(),
 			"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
-			"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 			"name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,

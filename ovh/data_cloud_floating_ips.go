@@ -86,23 +86,6 @@ func (d *cloudFloatingIPsDataSource) Schema(ctx context.Context, req datasource.
 							Computed:    true,
 							Description: "Availability zone of the floating IP",
 						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location of the floating IP",
-							DeprecationMessage: "Use region and availability_zone.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region",
-								},
-								"availability_zone": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Availability zone",
-								},
-							},
-						},
 						"checksum": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,

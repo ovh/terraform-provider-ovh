@@ -408,13 +408,10 @@ func CloudFloatingIPListItemAttrTypes() map[string]attr.Type {
 		"description":       ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: cloudPublicIPLocationAttrTypes(),
-		},
-		"checksum":        ovhtypes.TfStringType{},
-		"created_at":      ovhtypes.TfStringType{},
-		"updated_at":      ovhtypes.TfStringType{},
-		"resource_status": ovhtypes.TfStringType{},
+		"checksum":          ovhtypes.TfStringType{},
+		"created_at":        ovhtypes.TfStringType{},
+		"updated_at":        ovhtypes.TfStringType{},
+		"resource_status":   ovhtypes.TfStringType{},
 		"current_state": types.ObjectType{
 			AttrTypes: CloudFloatingIPCurrentStateAttrTypes(),
 		},
@@ -473,7 +470,6 @@ func buildCloudFloatingIPListItemObject(ctx context.Context, response *CloudFloa
 	descriptionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	azVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
-	locationVal := types.ObjectNull(cloudPublicIPLocationAttrTypes())
 
 	if response.TargetSpec != nil {
 		descriptionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Description)}
@@ -483,7 +479,6 @@ func buildCloudFloatingIPListItemObject(ctx context.Context, response *CloudFloa
 				azVal = ovhtypes.TfStringValue{StringValue: types.StringValue(location.AvailabilityZone)}
 			}
 		}
-		locationVal = buildCloudPublicIPLocationObject(response.TargetSpec.Location)
 	}
 
 	var currentStateVal attr.Value
@@ -500,7 +495,6 @@ func buildCloudFloatingIPListItemObject(ctx context.Context, response *CloudFloa
 			"description":       descriptionVal,
 			"region":            regionVal,
 			"availability_zone": azVal,
-			"location":          locationVal,
 			"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
 			"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
 			"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},

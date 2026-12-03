@@ -54,14 +54,11 @@ func (d *cloudNetworkPrivateVracksDataSource) Configure(_ context.Context, req d
 // element of the plural data source list.
 func NetworkListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":          ovhtypes.TfStringType{},
-		"name":        ovhtypes.TfStringType{},
-		"description": ovhtypes.TfStringType{},
-		"vlan_id":     ovhtypes.TfInt64Type{},
-		"region":      ovhtypes.TfStringType{},
-		"location": types.ObjectType{
-			AttrTypes: vrackLocationAttrTypes(),
-		},
+		"id":              ovhtypes.TfStringType{},
+		"name":            ovhtypes.TfStringType{},
+		"description":     ovhtypes.TfStringType{},
+		"vlan_id":         ovhtypes.TfInt64Type{},
+		"region":          ovhtypes.TfStringType{},
 		"checksum":        ovhtypes.TfStringType{},
 		"created_at":      ovhtypes.TfStringType{},
 		"updated_at":      ovhtypes.TfStringType{},
@@ -111,18 +108,6 @@ func (d *cloudNetworkPrivateVracksDataSource) Schema(ctx context.Context, req da
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
 							Description: "Region of the network",
-						},
-						"location": schema.SingleNestedAttribute{
-							Computed:           true,
-							Description:        "Location of the network",
-							DeprecationMessage: "Use region.",
-							Attributes: map[string]schema.Attribute{
-								"region": schema.StringAttribute{
-									CustomType:  ovhtypes.TfStringType{},
-									Computed:    true,
-									Description: "Region of the network",
-								},
-							},
 						},
 						"checksum": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
@@ -225,7 +210,6 @@ func buildNetworkListItemObject(response *CloudNetworkAPIResponse) basetypes.Obj
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	vlanIdVal := ovhtypes.TfInt64Value{Int64Value: types.Int64Null()}
 	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
-	locationVal := types.ObjectNull(vrackLocationAttrTypes())
 
 	if response.TargetSpec != nil {
 		nameVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
@@ -235,12 +219,6 @@ func buildNetworkListItemObject(response *CloudNetworkAPIResponse) basetypes.Obj
 		}
 		if response.TargetSpec.Location != nil {
 			regionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)}
-			locationVal, _ = types.ObjectValue(
-				vrackLocationAttrTypes(),
-				map[string]attr.Value{
-					"region": regionVal,
-				},
-			)
 		}
 	}
 
@@ -259,7 +237,6 @@ func buildNetworkListItemObject(response *CloudNetworkAPIResponse) basetypes.Obj
 			"description":     descVal,
 			"vlan_id":         vlanIdVal,
 			"region":          regionVal,
-			"location":        locationVal,
 			"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
 			"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
 			"updated_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},

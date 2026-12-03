@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -76,18 +75,6 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Schema(ctx context.Context, re
 				Computed:    true,
 				Description: "Region of the backup",
 			},
-			"location": schema.SingleNestedAttribute{
-				Computed:           true,
-				Description:        "Location of the backup",
-				DeprecationMessage: "Use region.",
-				Attributes: map[string]schema.Attribute{
-					"region": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Region",
-					},
-				},
-			},
 			"volume_id": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
@@ -118,7 +105,6 @@ type cloudStorageBlockVolumeBackupDataSourceModel struct {
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
 	Description    ovhtypes.TfStringValue `tfsdk:"description"`
 	Region         ovhtypes.TfStringValue `tfsdk:"region"`
-	Location       types.Object           `tfsdk:"location"`
 	VolumeId       ovhtypes.TfStringValue `tfsdk:"volume_id"`
 	Size           types.Int64            `tfsdk:"size"`
 	Status         ovhtypes.TfStringValue `tfsdk:"status"`
@@ -182,22 +168,10 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Read(ctx context.Context, req 
 		}
 	}
 
-	locObj, diags := types.ObjectValue(
-		map[string]attr.Type{"region": ovhtypes.TfStringType{}},
-		map[string]attr.Value{
-			"region": ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-		},
-	)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(b.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
 	data.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(description)}
 	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
-	data.Location = locObj
 	data.VolumeId = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)}
 	data.Size = types.Int64Value(size)
 	data.Status = ovhtypes.TfStringValue{StringValue: types.StringValue(status)}
