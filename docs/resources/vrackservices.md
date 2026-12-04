@@ -21,6 +21,7 @@ BGP is an option of the vRack Services, ordered through `plan_option` with the `
 - Adding the BGP option to an existing `ovh_vrackservices` orders it on the delivered service.
 - Setting it at creation orders the vRack Services and its BGP option at once.
 - Removing it requests the termination of the BGP option, as destroying the vRack Services requests its own: the apply returns once the termination is confirmed, and the BGP is suspended then deleted later. Until then, `current_state.bgp` and `target_spec.bgp` stay visible.
+- Changing its `plan_code`, `duration` or `pricing_mode` while it is subscribed is rejected at plan time: remove the option, apply, then add the new one.
 
 `target_spec.bgp` can only be set while the BGP option is subscribed, and the API refuses to remove it while subscribed: when `target_spec.bgp`, its ASNs or `allowed_prefixes` are omitted, their current value is kept. To reset the BGP configuration, empty `allowed_prefixes` and `bgp_range`.
 
