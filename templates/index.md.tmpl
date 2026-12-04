@@ -327,7 +327,15 @@ In order to run the Acceptance Tests for development, the following environment 
 
 * `OVH_TESTACC_ORDER_VRACKSERVICES` - set this variable to "yes" will order and test Vrack Services.
 
-* `OVH_TESTACC_VRACK_SERVICES_ID_TEST` - The ID of your vRack Service.
+* `OVH_TESTACC_VRACK_SERVICES_ID_TEST` - The ID of your vRack Service. It must be attached to a vRack for the eligible dedicated server interfaces data source test.
+
+* `OVH_VRACK_SERVICES_SUBNET_AZ` - The availability zone of the Vrack Services test subnet, in `OVH_VRACK_SERVICES_REGION`.
+
+* `OVH_TESTACC_ORDER_VRACK_SERVICES_BGP` - set this variable to "yes" will order and test the BGP option of Vrack Services.
+
+* `OVH_VRACK_SERVICES_BGP_ALLOWED_PREFIX_TEST` - An IPv4 block of your account, parked and eligible for BGP (/24 to /30), routed then unrouted by the BGP option test. Allowed prefix steps are skipped when not set.
+
+* `OVH_VRACK_SERVICES_NETBOOT_INTERFACE_UUID_TEST` - The UUID of a dedicated server interface, used by the Vrack Services netboot test. The dedicated server must be in the `OVH_VRACK_SERVICE_TEST` vRack and in the `OVH_VRACK_SERVICES_SUBNET_AZ` availability zone, where netboot must be available. This vRack must not have a Vrack Services attached yet: the test attaches the one it orders, and a vRack accepts a single Vrack Services.
 
 * `OVH_TESTACC_ORDER_CLOUDPROJECT` - set this variable to "yes" will order cloud projects.
 
