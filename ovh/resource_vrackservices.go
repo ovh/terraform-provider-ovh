@@ -2,6 +2,7 @@ package ovh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -22,6 +23,7 @@ const vrackServicesBGPPlanCodePrefix = "bgp-"
 
 var _ resource.ResourceWithConfigure = (*vrackServicesResource)(nil)
 var _ resource.ResourceWithImportState = (*vrackServicesResource)(nil)
+var _ resource.ResourceWithModifyPlan = (*vrackServicesResource)(nil)
 
 func NewVrackServicesResource() resource.Resource {
 	return &vrackServicesResource{}
@@ -60,6 +62,40 @@ func (d *vrackServicesResource) ImportState(ctx context.Context, req resource.Im
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
 }
 
+// ModifyPlan rejects a change of the subscribed BGP option: Update only orders or terminates it.
+func (r *vrackServicesResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	// Nothing to compare on create and destroy
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var statePlanOptions, planPlanOptions ovhtypes.TfListNestedValue[PlanOptionValue]
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("plan_option"), &statePlanOptions)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("plan_option"), &planPlanOptions)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	stateBGPOption := bgpPlanOption(statePlanOptions)
+	planBGPOption := bgpPlanOption(planPlanOptions)
+	if stateBGPOption == nil || planBGPOption == nil {
+		return
+	}
+
+	changes := bgpPlanOptionChanges(*stateBGPOption, *planBGPOption)
+	if len(changes) == 0 {
+		return
+	}
+
+	resp.Diagnostics.AddAttributeError(
+		path.Root("plan_option"),
+		"BGP option cannot be changed in place",
+		fmt.Sprintf("Changing %s of the subscribed BGP option is not supported. "+
+			"Remove the BGP option from plan_option, apply, then add the new one.",
+			strings.Join(changes, ", ")),
+	)
+}
+
 func (r *vrackServicesResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data VrackServicesModel
 
@@ -92,6 +128,13 @@ func (r *vrackServicesResource) Create(ctx context.Context, req resource.CreateR
 	}
 	data.Id = ovhtypes.TfStringValue{
 		StringValue: basetypes.NewStringValue(serviceName),
+	}
+
+	// The vRack Services is delivered: save its ID so that a failure of the next steps leaves
+	// a resource Terraform can still destroy.
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), data.Id)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	endpoint := "/v2/vrackServices/resource/" + url.PathEscape(data.Id.ValueString())
@@ -307,6 +350,31 @@ func bgpPlanOption(planOptions ovhtypes.TfListNestedValue[PlanOptionValue]) *Pla
 	return nil
 }
 
+// bgpPlanOptionChanges returns the attributes of the BGP option that differ between the state
+// and the plan. An attribute unknown at plan time is not compared.
+func bgpPlanOptionChanges(state, plan PlanOptionValue) []string {
+	attributes := []struct {
+		name        string
+		state, plan ovhtypes.TfStringValue
+	}{
+		{"plan_code", state.PlanCode, plan.PlanCode},
+		{"duration", state.Duration, plan.Duration},
+		{"pricing_mode", state.PricingMode, plan.PricingMode},
+	}
+
+	var changes []string
+	for _, attribute := range attributes {
+		if attribute.plan.IsUnknown() {
+			continue
+		}
+		if attribute.state.ValueString() != attribute.plan.ValueString() {
+			changes = append(changes, attribute.name)
+		}
+	}
+
+	return changes
+}
+
 // orderBGPOption orders the BGP option on a delivered vRack Services and waits for its delivery.
 // Nothing is ordered when the option is already subscribed (e.g. ordered outside of Terraform).
 func (r *vrackServicesResource) orderBGPOption(ctx context.Context, serviceName, ovhSubsidiary string, option PlanOptionValue) error {
@@ -349,23 +417,33 @@ func (r *vrackServicesResource) terminateBGPOption(ctx context.Context, serviceN
 }
 
 // waitForVrackServicesBGP waits until the vRack Services is READY with its BGP option delivered.
+// It stops right away on a fatal API error or when the resource is in status ERROR.
 func waitForVrackServicesBGP(ctx context.Context, config *Config, endpoint string) error {
-	return retry.RetryContext(ctx, defaultOrderTimeout, func() *retry.RetryError {
+	err := retry.RetryContext(ctx, defaultOrderTimeout, func() *retry.RetryError {
 		var vrackServices VrackServicesModel
 		if err := config.OVHClient.GetWithContext(ctx, endpoint, &vrackServices); err != nil {
+			if helpers.IsFatalAPIError(err) {
+				return retry.NonRetryableError(fmt.Errorf("calling Get %s: %w", endpoint, err))
+			}
 			return retry.RetryableError(fmt.Errorf("calling Get %s: %w", endpoint, err))
 		}
 
-		if vrackServices.CurrentState.Bgp.IsNull() {
-			return retry.RetryableError(fmt.Errorf("waiting for BGP option delivery"))
+		// A failed delivery may leave the resource in ERROR without any BGP
+		if vrackServices.ResourceStatus.ValueString() == "ERROR" {
+			return retry.NonRetryableError(errors.New("resource is in status ERROR"))
 		}
 
-		if status := vrackServices.ResourceStatus.ValueString(); status != "READY" {
-			return retry.RetryableError(fmt.Errorf("resource not ready (current status: %s)", status))
+		if vrackServices.CurrentState.Bgp.IsNull() {
+			return retry.RetryableError(errors.New("waiting for BGP option delivery"))
 		}
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	return helpers.WaitForAPIv2ResourceStatusReady(ctx, config.OVHClient, endpoint)
 }
 
 // bgpTargetSpecToUpdate returns the targetSpec.bgp to send, given the remote vRack Services:
