@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -104,7 +105,12 @@ func (r *okmsResource) Create(ctx context.Context, req resource.CreateRequest, r
 	}
 
 	if err := orderCreate(order, r.config, "okms", true, defaultOrderTimeout); err != nil {
-		resp.Diagnostics.AddError("failed to create order", err.Error())
+		if orderID := order.Order.OrderId.ValueInt64(); orderID != 0 {
+			okmsOrderedNotFound(&resp.Diagnostics, orderID, err)
+		} else {
+			resp.Diagnostics.AddError("failed to create order", err.Error())
+		}
+		return
 	}
 
 	orderID := order.Order.OrderId.ValueInt64()
@@ -117,7 +123,8 @@ func (r *okmsResource) Create(ctx context.Context, req resource.CreateRequest, r
 	// Find service name from order
 	id, err := serviceNameFromOrder(r.config.OVHClient, orderID, plans[0].PlanCode.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("failed to retrieve service name", err.Error())
+		okmsOrderedNotFound(&resp.Diagnostics, orderID, fmt.Errorf("failed to retrieve service name: %w", err))
+		return
 	}
 
 	data.Id = types.TfStringValue{
@@ -287,4 +294,18 @@ func (r *okmsResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 		resp.Diagnostics.AddError("failed to delete resource", err.Error())
 		return
 	}
+}
+
+// okmsOrderedNotFound: the KMS of order orderID is paid for but not known
+// yet (not delivered in time, or its name not found). Applying again would
+// order another one; once delivered, it is imported instead.
+func okmsOrderedNotFound(diags *diag.Diagnostics, orderID int64, err error) {
+	diags.AddError(
+		fmt.Sprintf("KMS of order %d not found", orderID),
+		fmt.Sprintf("The KMS is ordered and paid (order %d), but it is not known yet: %s.\n\n"+
+			"Applying again would order another KMS. Import this order's KMS into this resource "+
+			"instead (an import block, or terraform import), once the order is delivered "+
+			"(GET /me/order/%d/status), with the KMS's ID (GET /v2/okms/resource, or the "+
+			"OVHcloud Control Panel).", orderID, err, orderID),
+	)
 }
