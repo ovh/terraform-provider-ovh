@@ -1063,7 +1063,7 @@ resource "ovh_cloud_managed_database" "db" {
 }
 
 // A value of the configuration unknown until the apply, such as the ID of a subnet being replaced,
-// stays unknown in the plan: the service is recreated on the new subnet.
+// stays unknown in the plan, and the apply refuses it once known: the service isn't recreated.
 func TestCloudManagedDatabasePostgresqlUnknownConfigPlan(t *testing.T) {
 	endpoint, _, _ := newManagedDatabaseLiveLikeTestAPI(t)
 	config := func(subnet string) string {
@@ -1103,10 +1103,10 @@ resource "ovh_cloud_managed_database" "db" {
 				Config: config("subnet-2"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(testAccCloudManagedDatabasePostgresqlResource, plancheck.ResourceActionReplace),
+						plancheck.ExpectResourceAction(testAccCloudManagedDatabasePostgresqlResource, plancheck.ResourceActionUpdate),
 					},
 				},
-				Check: resource.TestCheckResourceAttrPair(testAccCloudManagedDatabasePostgresqlResource, "network.subnet_id", "terraform_data.subnet", "id"),
+				ExpectError: regexp.MustCompile("Network can't change"),
 			},
 		},
 	})

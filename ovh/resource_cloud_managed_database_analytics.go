@@ -202,22 +202,16 @@ func (r *cloudManagedDatabaseServiceResource) Schema(ctx context.Context, req re
 				PlanModifiers: []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
 				Attributes: map[string]schema.Attribute{
 					"network_id": schema.StringAttribute{
-						Optional:    true,
-						Computed:    true,
-						Description: "ID of the private network the service is attached to. Changing it recreates the service.",
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplaceIfConfigured(),
-							stringplanmodifier.UseStateForUnknown(),
-						},
+						Optional:      true,
+						Computed:      true,
+						Description:   "ID of the private network the service is attached to. It can't change after the creation: the plan refuses a change rather than recreate the service.",
+						PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 					},
 					"subnet_id": schema.StringAttribute{
-						Optional:    true,
-						Computed:    true,
-						Description: "ID of the subnet the service is attached to. Changing it recreates the service.",
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplaceIfConfigured(),
-							stringplanmodifier.UseStateForUnknown(),
-						},
+						Optional:      true,
+						Computed:      true,
+						Description:   "ID of the subnet the service is attached to. It can't change after the creation, like network_id.",
+						PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 					},
 					"authorized_ips": schema.SingleNestedAttribute{
 						Optional:      true,
@@ -596,6 +590,21 @@ func (r *cloudManagedDatabaseServiceResource) ImportState(ctx context.Context, r
 // being replaced, can change the service.
 func (r *cloudManagedDatabaseServiceResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+
+	// The API can't move a service to another network, and recreating the service would lose its data.
+	for _, name := range []string{"network_id", "subnet_id"} {
+		attribute := path.Root("network").AtName(name)
+		var configured, prior types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, attribute, &configured)...)
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, attribute, &prior)...)
+		if !configured.IsNull() && !configured.IsUnknown() && !configured.Equal(prior) {
+			resp.Diagnostics.AddAttributeError(attribute, "Network can't change",
+				"The API can't move a service to another network, and recreating the service. Change its network outside of Terraform, such as with the API v1, then set network_id and subnet_id to the new values.")
+		}
+	}
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
