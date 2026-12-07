@@ -17,7 +17,7 @@ data "ovh_cloud_storage_file_share" "share" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) The ID of the file share.
 
 ## Attributes Reference
@@ -27,7 +27,9 @@ data "ovh_cloud_storage_file_share" "share" {
 * `size` - Size of the file share in GB.
 * `protocol` - File share protocol (`NFS`).
 * `share_type` - File share type (e.g. `STANDARD_1AZ`).
-* `location` - Location of the file share:
+* `region` - Region where the file share resides.
+* `availability_zone` - Availability zone of the file share. Not set when the file share has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the file share:
   * `region` - Region where the file share resides.
   * `availability_zone` - Availability zone where the file share resides.
 * `share_network_id` - ID of the share network the file share is attached to.
@@ -41,6 +43,7 @@ data "ovh_cloud_storage_file_share" "share" {
   * `name` - File share name.
   * `description` - File share description.
   * `size` - Size of the file share in GB.
+  * `status` - File share status as reported by the infrastructure (`AVAILABLE`, `CREATING`, `EXTENDING`, `ERROR`, ...).
   * `protocol` - File share protocol.
   * `share_type` - File share type.
   * `share_network_id` - ID of the share network the file share is attached to.
@@ -56,3 +59,6 @@ data "ovh_cloud_storage_file_share" "share" {
     * `name` - Capability name.
     * `enabled` - Whether the capability is enabled.
     * `reason` - Reason why the capability is disabled.
+  * `attachments` - Instances that declare the file share in their `shares` list (empty when none does):
+    * `id` - Instance ID.
+    * `access_level` - Access level the instance declares for the file share (`READ_WRITE`, `READ_ONLY`).

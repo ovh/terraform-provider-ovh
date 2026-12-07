@@ -4,6 +4,8 @@ subcategory : "Object Storage"
 
 # ovh_cloud_project_storage_object
 
+~> **NOTE** This data source relies on the Public Cloud API v1. Prefer the new `ovh_cloud_storage_object_bucket_object` data source. See the [migration guide](../guides/public_cloud_resources_migration).
+
 Get information about an object in a S3™* compatible storage container. \* S3 is a trademark filed by Amazon Technologies,Inc. OVHcloud's service is not sponsored by, endorsed by, or otherwise affiliated with Amazon Technologies,Inc.
 
 ## Example Usage
@@ -26,7 +28,10 @@ data "ovh_cloud_project_storage_object" "object" {
 - `key` (String) Key
 - `name` (String) Name
 - `region_name` (String) Region name
-- `service_name` (String) Service name
+
+### Optional
+
+- `service_name` (String) Service name. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 
 ### Read-Only
 

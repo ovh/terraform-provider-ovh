@@ -40,6 +40,7 @@ data "ovh_cloud_key_manager_secrets" "all" {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("data.ovh_cloud_key_manager_secrets.all", "service_name", serviceName),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_key_manager_secrets.all", "secrets.#"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_key_manager_secrets.all", "secrets.0.region"),
 				),
 			},
 		},

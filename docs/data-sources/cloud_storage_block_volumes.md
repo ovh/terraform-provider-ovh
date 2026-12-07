@@ -17,7 +17,7 @@ data "ovh_cloud_storage_block_volumes" "volumes" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `region` - (Required) The region where the volumes reside.
 
 ## Attributes Reference
@@ -25,7 +25,9 @@ data "ovh_cloud_storage_block_volumes" "volumes" {
 * `volumes` - List of volumes:
   * `id` - Volume ID.
   * `name` - Volume name.
-  * `location` - Location of the volume:
+  * `region` - Region of the volume.
+  * `availability_zone` - Availability zone of the volume. Not set when the volume has none.
+  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the volume:
     * `region` - Region.
   * `size` - Size of the volume in GB.
   * `volume_type` - Volume type (`CLASSIC`, `HIGH_SPEED`, `HIGH_SPEED_GEN2`).

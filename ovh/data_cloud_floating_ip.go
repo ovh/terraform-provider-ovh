@@ -64,9 +64,20 @@ func (d *cloudFloatingIPDataSource) Schema(ctx context.Context, req datasource.S
 				Computed:    true,
 				Description: "Description of the floating IP",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location of the floating IP",
+				Description: "Region of the floating IP",
+			},
+			"availability_zone": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Availability zone of the floating IP",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location of the floating IP",
+				DeprecationMessage: "Use region and availability_zone.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -214,21 +225,21 @@ func (d *cloudFloatingIPDataSource) Schema(ctx context.Context, req datasource.S
 	}
 }
 
-// cloudFloatingIPDataSourceModel is the Terraform state model for this data
-// source. It mirrors the resource model but exposes the location as a nested
-// object (the floating IP is fetched by IP, so region/AZ are computed, not user
-// input).
+// cloudFloatingIPDataSourceModel is the Terraform state model for this data source.
+// It mirrors the resource model plus the deprecated location object.
 type cloudFloatingIPDataSourceModel struct {
-	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Description    ovhtypes.TfStringValue `tfsdk:"description"`
-	Location       types.Object           `tfsdk:"location"`
-	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
-	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`
-	UpdatedAt      ovhtypes.TfStringValue `tfsdk:"updated_at"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
-	CurrentState   types.Object           `tfsdk:"current_state"`
-	CurrentTasks   types.List             `tfsdk:"current_tasks"`
+	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Description      ovhtypes.TfStringValue `tfsdk:"description"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
+	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
+	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	CurrentState     types.Object           `tfsdk:"current_state"`
+	CurrentTasks     types.List             `tfsdk:"current_tasks"`
 }
 
 func (d *cloudFloatingIPDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
@@ -264,7 +275,7 @@ func (d *cloudFloatingIPDataSource) Read(ctx context.Context, req datasource.Rea
 	}
 
 	// Reuse the resource model's mapping, then project it onto the data source
-	// model which exposes the location as a nested computed object.
+	// model, which also carries the deprecated location object.
 	var m CloudFloatingIPModel
 	m.ServiceName = data.ServiceName
 	m.Id = data.Id
@@ -282,6 +293,8 @@ func (d *cloudFloatingIPDataSource) Read(ctx context.Context, req datasource.Rea
 		return
 	}
 
+	data.Region = m.Region
+	data.AvailabilityZone = m.AvailabilityZone
 	data.Location = locationVal
 	data.Description = m.Description
 	data.Checksum = m.Checksum

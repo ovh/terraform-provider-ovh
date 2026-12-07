@@ -22,7 +22,7 @@ output "gateway_names" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 
 ## Attributes Reference
 
@@ -32,7 +32,9 @@ The following attributes are exported:
   * `id` - Gateway ID.
   * `name` - Gateway name.
   * `description` - Gateway description.
-  * `location` - Location of the gateway:
+  * `region` - Region of the gateway.
+  * `availability_zone` - Availability zone of the gateway. Not set when the gateway has none.
+  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the gateway:
     * `region` - Region.
     * `availability_zone` - Availability zone.
   * `external_gateway` - External gateway configuration:

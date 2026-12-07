@@ -52,9 +52,10 @@ func (d *cloudStorageObjectBucketsDataSource) Schema(ctx context.Context, req da
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -86,6 +87,7 @@ func storageObjectBucketListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":              ovhtypes.TfStringType{},
 		"name":            ovhtypes.TfStringType{},
+		"region":          ovhtypes.TfStringType{},
 		"location":        types.ObjectType{AttrTypes: StorageObjectBucketLocationAttrTypes()},
 		"owner_user_id":   ovhtypes.TfStringType{},
 		"encryption":      types.ObjectType{AttrTypes: StorageObjectBucketEncryptionAttrTypes()},
@@ -104,6 +106,11 @@ func (d *cloudStorageObjectBucketsDataSource) Read(ctx context.Context, req data
 	var data cloudStorageObjectBucketsDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -148,6 +155,7 @@ func (d *cloudStorageObjectBucketsDataSource) Read(ctx context.Context, req data
 			map[string]attr.Value{
 				"id":              item.Id,
 				"name":            item.Name,
+				"region":          item.Region,
 				"location":        item.Location,
 				"owner_user_id":   item.OwnerUserId,
 				"encryption":      item.Encryption,

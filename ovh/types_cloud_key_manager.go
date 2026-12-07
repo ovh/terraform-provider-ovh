@@ -175,6 +175,20 @@ func buildKeyManagerLocationObject(location *CloudKeyManagerLocation) types.Obje
 	return obj
 }
 
+func keyManagerRootLocation(location *CloudKeyManagerLocation) (region, availabilityZone ovhtypes.TfStringValue) {
+	region = ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	availabilityZone = ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	if location == nil {
+		return region, availabilityZone
+	}
+
+	region = ovhtypes.TfStringValue{StringValue: types.StringValue(location.Region)}
+	if location.AvailabilityZone != "" {
+		availabilityZone = ovhtypes.TfStringValue{StringValue: types.StringValue(location.AvailabilityZone)}
+	}
+	return region, availabilityZone
+}
+
 // KeyManagerSecretCurrentStateAttrTypes returns the attribute types for the secret current_state object
 func KeyManagerSecretCurrentStateAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
@@ -549,23 +563,23 @@ func (m *CloudKeyManagerContainerModel) MergeWith(ctx context.Context, response 
 // ===========================
 
 // CloudKeyManagerSecretDataSourceModel is the Terraform model for the single
-// secret data source. It mirrors the resource model but exposes the location
-// as a nested object (the secret is fetched by ID, so the location is
-// computed, not user input).
+// secret data source.
 type CloudKeyManagerSecretDataSourceModel struct {
 	ServiceName ovhtypes.TfStringValue `tfsdk:"service_name"`
 	SecretId    ovhtypes.TfStringValue `tfsdk:"secret_id"`
 
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
-	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`
-	UpdatedAt      ovhtypes.TfStringValue `tfsdk:"updated_at"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
-	Location       types.Object           `tfsdk:"location"`
-	Name           ovhtypes.TfStringValue `tfsdk:"name"`
-	SecretType     ovhtypes.TfStringValue `tfsdk:"secret_type"`
-	Metadata       types.Map              `tfsdk:"metadata"`
-	CurrentState   types.Object           `tfsdk:"current_state"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
+	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
+	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	SecretType       ovhtypes.TfStringValue `tfsdk:"secret_type"`
+	Metadata         types.Map              `tfsdk:"metadata"`
+	CurrentState     types.Object           `tfsdk:"current_state"`
 }
 
 // MergeWith merges API response data into the data source model
@@ -583,11 +597,13 @@ func (m *CloudKeyManagerSecretDataSourceModel) MergeWith(ctx context.Context, re
 	}
 
 	m.Location = types.ObjectNull(keyManagerLocationAttrTypes())
+	m.Region, m.AvailabilityZone = keyManagerRootLocation(nil)
 
 	if response.TargetSpec != nil {
 		m.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
 		m.SecretType = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.SecretType)}
 		m.Location = buildKeyManagerLocationObject(response.TargetSpec.Location)
+		m.Region, m.AvailabilityZone = keyManagerRootLocation(response.TargetSpec.Location)
 		if response.TargetSpec.Metadata != nil && len(response.TargetSpec.Metadata) > 0 {
 			elems := make(map[string]attr.Value)
 			for k, v := range response.TargetSpec.Metadata {
@@ -607,22 +623,22 @@ type CloudKeyManagerSecretsDataSourceModel struct {
 }
 
 // CloudKeyManagerContainerDataSourceModel is the Terraform model for the
-// single container data source. It mirrors the resource model but exposes the
-// location as a nested object (the container is fetched by ID, so the
-// location is computed, not user input).
+// single container data source.
 type CloudKeyManagerContainerDataSourceModel struct {
 	ServiceName ovhtypes.TfStringValue `tfsdk:"service_name"`
 	ContainerId ovhtypes.TfStringValue `tfsdk:"container_id"`
 
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
-	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`
-	UpdatedAt      ovhtypes.TfStringValue `tfsdk:"updated_at"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
-	Location       types.Object           `tfsdk:"location"`
-	Name           ovhtypes.TfStringValue `tfsdk:"name"`
-	ContainerType  ovhtypes.TfStringValue `tfsdk:"type"`
-	CurrentState   types.Object           `tfsdk:"current_state"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
+	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
+	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	ContainerType    ovhtypes.TfStringValue `tfsdk:"type"`
+	CurrentState     types.Object           `tfsdk:"current_state"`
 }
 
 // MergeWith merges API response data into the container data source model
@@ -640,11 +656,13 @@ func (m *CloudKeyManagerContainerDataSourceModel) MergeWith(ctx context.Context,
 	}
 
 	m.Location = types.ObjectNull(keyManagerLocationAttrTypes())
+	m.Region, m.AvailabilityZone = keyManagerRootLocation(nil)
 
 	if response.TargetSpec != nil {
 		m.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Name)}
 		m.ContainerType = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Type)}
 		m.Location = buildKeyManagerLocationObject(response.TargetSpec.Location)
+		m.Region, m.AvailabilityZone = keyManagerRootLocation(response.TargetSpec.Location)
 	}
 }
 
@@ -657,11 +675,13 @@ type CloudKeyManagerContainersDataSourceModel struct {
 // KeyManagerSecretListItemAttrTypes returns attr types for secret items in data source list
 func KeyManagerSecretListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":              ovhtypes.TfStringType{},
-		"checksum":        ovhtypes.TfStringType{},
-		"created_at":      ovhtypes.TfStringType{},
-		"updated_at":      ovhtypes.TfStringType{},
-		"resource_status": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"checksum":          ovhtypes.TfStringType{},
+		"created_at":        ovhtypes.TfStringType{},
+		"updated_at":        ovhtypes.TfStringType{},
+		"resource_status":   ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: keyManagerLocationAttrTypes(),
 		},
@@ -674,11 +694,13 @@ func KeyManagerSecretListItemAttrTypes() map[string]attr.Type {
 // KeyManagerContainerListItemAttrTypes returns attr types for container items in data source list
 func KeyManagerContainerListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":              ovhtypes.TfStringType{},
-		"checksum":        ovhtypes.TfStringType{},
-		"created_at":      ovhtypes.TfStringType{},
-		"updated_at":      ovhtypes.TfStringType{},
-		"resource_status": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"checksum":          ovhtypes.TfStringType{},
+		"created_at":        ovhtypes.TfStringType{},
+		"updated_at":        ovhtypes.TfStringType{},
+		"resource_status":   ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: keyManagerLocationAttrTypes(),
 		},

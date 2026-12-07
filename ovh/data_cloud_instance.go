@@ -53,6 +53,11 @@ func (d *cloudInstanceDataSource) Read(ctx context.Context, req datasource.ReadR
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/compute/instance/" + url.PathEscape(data.Id.ValueString())
 
 	var responseData CloudInstanceAPIResponse
@@ -61,7 +66,8 @@ func (d *cloudInstanceDataSource) Read(ctx context.Context, req datasource.ReadR
 		return
 	}
 
-	data.MergeWith(ctx, &responseData, data.priorSpec())
+	prior := data.priorSpec()
+	data.MergeWith(ctx, &responseData, prior)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -69,7 +75,7 @@ func (d *cloudInstanceDataSource) Read(ctx context.Context, req datasource.ReadR
 // resource but service_name+id are the only inputs and everything else is Computed.
 func instanceDataSourceAttributes(ctx context.Context) map[string]schema.Attribute {
 	return map[string]schema.Attribute{
-		"service_name": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Required: true, Description: instanceDescServiceName, MarkdownDescription: instanceDescServiceName},
+		"service_name": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Optional: true, Computed: true, Description: instanceDescDsServiceName, MarkdownDescription: instanceDescDsServiceNameMd},
 		"id":           schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Required: true, Description: instanceDescId, MarkdownDescription: instanceDescId},
 
 		"region":            schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescLocationRegion, MarkdownDescription: instanceDescLocationRegion},
@@ -86,7 +92,10 @@ func instanceDataSourceAttributes(ctx context.Context) map[string]schema.Attribu
 			"ip":                    schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescNetworkRefIp, MarkdownDescription: instanceDescNetworkRefIpMd},
 			"auto_assign_public_ip": schema.BoolAttribute{Computed: true, Description: instanceDescNetworkRefAutoAssign, MarkdownDescription: instanceDescNetworkRefAutoAssignMd},
 		}}},
-		"volume_ids":         schema.ListAttribute{CustomType: ovhtypes.NewTfListNestedType[ovhtypes.TfStringValue](ctx), Computed: true, Description: instanceDescVolumeIds, MarkdownDescription: instanceDescVolumeIds},
+		"volumes": schema.ListNestedAttribute{Computed: true, Description: instanceDescDsVolumes, MarkdownDescription: instanceDescDsVolumes, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+			"id":   schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescVolumeRefId, MarkdownDescription: instanceDescVolumeRefId},
+			"role": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescVolumeRole, MarkdownDescription: instanceDescVolumeRole},
+		}}},
 		"security_group_ids": schema.ListAttribute{CustomType: ovhtypes.NewTfListNestedType[ovhtypes.TfStringValue](ctx), Computed: true, Description: instanceDescDsSecurityGroupIds, MarkdownDescription: instanceDescDsSecurityGroupIds},
 		"shares": schema.ListNestedAttribute{Computed: true, Description: instanceDescDsShares, MarkdownDescription: instanceDescDsShares, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 			"id":           schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescShareRefId, MarkdownDescription: instanceDescShareRefId},
@@ -148,6 +157,7 @@ func instanceCurrentStateDataSourceSchemaAttributes() map[string]schema.Attribut
 			"id":   schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescVolumeId, MarkdownDescription: instanceDescVolumeId},
 			"name": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescVolumeName, MarkdownDescription: instanceDescVolumeName},
 			"size": schema.Int64Attribute{Computed: true, Description: instanceDescVolumeSize, MarkdownDescription: instanceDescVolumeSize},
+			"role": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescVolumeRole, MarkdownDescription: instanceDescVolumeRole},
 		}}},
 		"shares": schema.ListNestedAttribute{Computed: true, Description: instanceDescCsShares, MarkdownDescription: instanceDescCsShares, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 			"id":           schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsShareId, MarkdownDescription: instanceDescCsShareId},

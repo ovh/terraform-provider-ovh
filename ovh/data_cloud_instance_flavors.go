@@ -57,9 +57,10 @@ func (d *cloudInstanceFlavorsDataSource) Schema(ctx context.Context, req datasou
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -86,6 +87,11 @@ func (d *cloudInstanceFlavorsDataSource) Read(ctx context.Context, req datasourc
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/reference/instance/flavor"
 	if !data.Region.IsNull() && data.Region.ValueString() != "" {
 		endpoint += "?region=" + url.QueryEscape(data.Region.ValueString())
@@ -103,16 +109,18 @@ func (d *cloudInstanceFlavorsDataSource) Read(ctx context.Context, req datasourc
 		var m CloudInstanceFlavorModel
 		m.MergeWith(ctx, &responseData[i])
 		obj, diags := types.ObjectValue(instanceFlavorItemAttrTypes(), map[string]attr.Value{
-			"id":          m.Id,
-			"name":        m.Name,
-			"vcpus":       m.Vcpus,
-			"ram":         m.Ram,
-			"disk":        m.Disk,
-			"swap":        m.Swap,
-			"ephemeral":   m.Ephemeral,
-			"is_public":   m.IsPublic,
-			"description": m.Description,
-			"location":    m.Location,
+			"id":                m.Id,
+			"name":              m.Name,
+			"vcpus":             m.Vcpus,
+			"ram":               m.Ram,
+			"disk":              m.Disk,
+			"swap":              m.Swap,
+			"ephemeral":         m.Ephemeral,
+			"is_public":         m.IsPublic,
+			"description":       m.Description,
+			"region":            m.Region,
+			"availability_zone": m.AvailabilityZone,
+			"location":          m.Location,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

@@ -23,14 +23,15 @@ output "security_group_name" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) Security group ID.
 
 ## Attributes Reference
 
 The following attributes are exported:
 
-* `location` - Location of the security group:
+* `region` - Region of the security group.
+* `location` - **Deprecated**: use `region` instead. Location of the security group:
   * `region` - Region.
 * `name` - Name of the security group.
 * `description` - Description of the security group.

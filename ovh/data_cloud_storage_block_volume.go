@@ -50,9 +50,10 @@ func (d *cloudStorageBlockVolumeDataSource) Schema(ctx context.Context, req data
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -65,9 +66,20 @@ func (d *cloudStorageBlockVolumeDataSource) Schema(ctx context.Context, req data
 				Computed:    true,
 				Description: "Volume name",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location of the volume",
+				Description: "Region of the volume",
+			},
+			"availability_zone": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Availability zone of the volume",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location of the volume",
+				DeprecationMessage: "Use region and availability_zone.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -147,6 +159,8 @@ type cloudStorageBlockVolumeDataSourceModel struct {
 	ServiceName       ovhtypes.TfStringValue `tfsdk:"service_name"`
 	Id                ovhtypes.TfStringValue `tfsdk:"id"`
 	Name              ovhtypes.TfStringValue `tfsdk:"name"`
+	Region            ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone  ovhtypes.TfStringValue `tfsdk:"availability_zone"`
 	Location          types.Object           `tfsdk:"location"`
 	Size              types.Int64            `tfsdk:"size"`
 	VolumeType        ovhtypes.TfStringValue `tfsdk:"volume_type"`
@@ -161,6 +175,11 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 	var data cloudStorageBlockVolumeDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -181,6 +200,7 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 	size := int64(0)
 	volumeType := ""
 	region := ""
+	availabilityZone := ""
 	var encryption *CloudStorageBlockVolumeEncryption
 	if v.TargetSpec != nil {
 		name = v.TargetSpec.Name
@@ -189,6 +209,7 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 		encryption = v.TargetSpec.Encryption
 		if v.TargetSpec.Location != nil {
 			region = v.TargetSpec.Location.Region
+			availabilityZone = v.TargetSpec.Location.AvailabilityZone
 		}
 	}
 
@@ -207,6 +228,9 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 		}
 		if v.CurrentState.Location != nil {
 			region = v.CurrentState.Location.Region
+			if v.CurrentState.Location.AvailabilityZone != "" {
+				availabilityZone = v.CurrentState.Location.AvailabilityZone
+			}
 		}
 		if v.CurrentState.Bootable != nil {
 			bootable = *v.CurrentState.Bootable
@@ -267,6 +291,8 @@ func (d *cloudStorageBlockVolumeDataSource) Read(ctx context.Context, req dataso
 
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(v.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
+	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
+	data.AvailabilityZone = nullableTfString(availabilityZone)
 	data.Location = locObj
 	data.Size = types.Int64Value(size)
 	data.VolumeType = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeType)}

@@ -50,9 +50,10 @@ func (d *cloudStorageFileSharesDataSource) Schema(ctx context.Context, req datas
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -82,20 +83,22 @@ type cloudStorageFileSharesDataSourceModel struct {
 // fileShareListItemAttrTypes returns the attribute types for a single file share item in the list.
 func fileShareListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":               ovhtypes.TfStringType{},
-		"name":             ovhtypes.TfStringType{},
-		"description":      ovhtypes.TfStringType{},
-		"size":             types.Int64Type,
-		"protocol":         ovhtypes.TfStringType{},
-		"share_type":       ovhtypes.TfStringType{},
-		"location":         types.ObjectType{AttrTypes: fileShareLocationAttrTypes()},
-		"share_network_id": ovhtypes.TfStringType{},
-		"encryption":       types.ObjectType{AttrTypes: FileShareEncryptionAttrTypes()},
-		"checksum":         ovhtypes.TfStringType{},
-		"created_at":       ovhtypes.TfStringType{},
-		"updated_at":       ovhtypes.TfStringType{},
-		"resource_status":  ovhtypes.TfStringType{},
-		"current_state":    types.ObjectType{AttrTypes: FileShareCurrentStateAttrTypes()},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"description":       ovhtypes.TfStringType{},
+		"size":              types.Int64Type,
+		"protocol":          ovhtypes.TfStringType{},
+		"share_type":        ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
+		"location":          types.ObjectType{AttrTypes: fileShareLocationAttrTypes()},
+		"share_network_id":  ovhtypes.TfStringType{},
+		"encryption":        types.ObjectType{AttrTypes: FileShareEncryptionAttrTypes()},
+		"checksum":          ovhtypes.TfStringType{},
+		"created_at":        ovhtypes.TfStringType{},
+		"updated_at":        ovhtypes.TfStringType{},
+		"resource_status":   ovhtypes.TfStringType{},
+		"current_state":     types.ObjectType{AttrTypes: FileShareCurrentStateAttrTypes()},
 	}
 }
 
@@ -103,6 +106,11 @@ func (d *cloudStorageFileSharesDataSource) Read(ctx context.Context, req datasou
 	var data cloudStorageFileSharesDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -145,20 +153,22 @@ func (d *cloudStorageFileSharesDataSource) Read(ctx context.Context, req datasou
 		obj, diags := types.ObjectValue(
 			fileShareListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":               item.Id,
-				"name":             item.Name,
-				"description":      item.Description,
-				"size":             item.Size,
-				"protocol":         item.Protocol,
-				"share_type":       item.ShareType,
-				"location":         item.Location,
-				"share_network_id": item.ShareNetworkId,
-				"encryption":       item.Encryption,
-				"checksum":         item.Checksum,
-				"created_at":       item.CreatedAt,
-				"updated_at":       item.UpdatedAt,
-				"resource_status":  item.ResourceStatus,
-				"current_state":    item.CurrentState,
+				"id":                item.Id,
+				"name":              item.Name,
+				"description":       item.Description,
+				"size":              item.Size,
+				"protocol":          item.Protocol,
+				"share_type":        item.ShareType,
+				"region":            item.Region,
+				"availability_zone": item.AvailabilityZone,
+				"location":          item.Location,
+				"share_network_id":  item.ShareNetworkId,
+				"encryption":        item.Encryption,
+				"checksum":          item.Checksum,
+				"created_at":        item.CreatedAt,
+				"updated_at":        item.UpdatedAt,
+				"resource_status":   item.ResourceStatus,
+				"current_state":     item.CurrentState,
 			},
 		)
 		resp.Diagnostics.Append(diags...)

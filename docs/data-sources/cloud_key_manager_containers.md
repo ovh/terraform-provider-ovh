@@ -20,7 +20,7 @@ output "container_ids" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 
 ## Attributes Reference
 
@@ -32,7 +32,9 @@ The following attributes are exported:
   * `created_at` - Creation date of the container.
   * `updated_at` - Last update date of the container.
   * `resource_status` - Container readiness status.
-  * `location` - Location of the container:
+  * `region` - Region of the container.
+  * `availability_zone` - Availability zone of the container. Not set when the container has none.
+  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the container:
     * `region` - Region of the container.
     * `availability_zone` - Availability zone of the container.
   * `name` - Name of the container.

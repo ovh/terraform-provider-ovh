@@ -49,8 +49,9 @@ func (d *cloudKeyManagerContainersDataSource) Schema(ctx context.Context, req da
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"containers": schema.ListNestedAttribute{
 				Computed:    true,
@@ -82,7 +83,9 @@ func (d *cloudKeyManagerContainersDataSource) Schema(ctx context.Context, req da
 							Computed:    true,
 							Description: "Container readiness status",
 						},
-						"location": keyManagerLocationDataSourceSchema(),
+						"region":            keyManagerRegionDataSourceSchema(),
+						"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
+						"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 						"name": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -109,6 +112,11 @@ func (d *cloudKeyManagerContainersDataSource) Read(ctx context.Context, req data
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/keyManager/container"
 
 	var apiContainers []CloudKeyManagerContainerAPIResponse
@@ -125,10 +133,12 @@ func (d *cloudKeyManagerContainersDataSource) Read(ctx context.Context, req data
 		name := ""
 		containerType := ""
 		locationObj := types.ObjectNull(keyManagerLocationAttrTypes())
+		region, availabilityZone := keyManagerRootLocation(nil)
 		if c.TargetSpec != nil {
 			name = c.TargetSpec.Name
 			containerType = c.TargetSpec.Type
 			locationObj = buildKeyManagerLocationObject(c.TargetSpec.Location)
+			region, availabilityZone = keyManagerRootLocation(c.TargetSpec.Location)
 		}
 
 		var currentStateObj types.Object
@@ -141,15 +151,17 @@ func (d *cloudKeyManagerContainersDataSource) Read(ctx context.Context, req data
 		itemObj, _ := types.ObjectValue(
 			KeyManagerContainerListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(c.Id)},
-				"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(c.Checksum)},
-				"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(c.CreatedAt)},
-				"updated_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(c.UpdatedAt)},
-				"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(c.ResourceStatus)},
-				"location":        locationObj,
-				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
-				"type":            ovhtypes.TfStringValue{StringValue: types.StringValue(containerType)},
-				"current_state":   currentStateObj,
+				"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(c.Id)},
+				"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(c.Checksum)},
+				"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(c.CreatedAt)},
+				"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(c.UpdatedAt)},
+				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(c.ResourceStatus)},
+				"region":            region,
+				"availability_zone": availabilityZone,
+				"location":          locationObj,
+				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
+				"type":              ovhtypes.TfStringValue{StringValue: types.StringValue(containerType)},
+				"current_state":     currentStateObj,
 			},
 		)
 		containerValues = append(containerValues, itemObj)

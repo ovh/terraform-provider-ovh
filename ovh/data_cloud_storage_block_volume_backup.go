@@ -50,9 +50,10 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Schema(ctx context.Context, re
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -70,9 +71,15 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Schema(ctx context.Context, re
 				Computed:    true,
 				Description: "Backup description",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location of the backup",
+				Description: "Region of the backup",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location of the backup",
+				DeprecationMessage: "Use region.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -90,6 +97,11 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Schema(ctx context.Context, re
 				Computed:    true,
 				Description: "Size of the backup in GB",
 			},
+			"status": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Backup status",
+			},
 			"resource_status": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
@@ -105,9 +117,11 @@ type cloudStorageBlockVolumeBackupDataSourceModel struct {
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
 	Description    ovhtypes.TfStringValue `tfsdk:"description"`
+	Region         ovhtypes.TfStringValue `tfsdk:"region"`
 	Location       types.Object           `tfsdk:"location"`
 	VolumeId       ovhtypes.TfStringValue `tfsdk:"volume_id"`
 	Size           types.Int64            `tfsdk:"size"`
+	Status         ovhtypes.TfStringValue `tfsdk:"status"`
 	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
 }
 
@@ -115,6 +129,11 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Read(ctx context.Context, req 
 	var data cloudStorageBlockVolumeBackupDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -145,8 +164,10 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Read(ctx context.Context, req 
 	}
 
 	size := int64(0)
+	status := ""
 	if b.CurrentState != nil {
 		size = b.CurrentState.Size
+		status = b.CurrentState.Status
 		if b.CurrentState.VolumeId != "" {
 			volumeId = b.CurrentState.VolumeId
 		}
@@ -175,9 +196,11 @@ func (d *cloudStorageBlockVolumeBackupDataSource) Read(ctx context.Context, req 
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(b.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
 	data.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(description)}
+	data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
 	data.Location = locObj
 	data.VolumeId = ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)}
 	data.Size = types.Int64Value(size)
+	data.Status = ovhtypes.TfStringValue{StringValue: types.StringValue(status)}
 	data.ResourceStatus = ovhtypes.TfStringValue{StringValue: types.StringValue(b.ResourceStatus)}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)

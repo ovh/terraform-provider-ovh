@@ -17,14 +17,15 @@ data "ovh_cloud_storage_swift_container" "container" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) Container identifier, in the `<REGION>_<name>` form (e.g. `GRA_my-container`).
 
 ## Attributes Reference
 
 * `id` - Container identifier.
 * `name` - Container name.
-* `location` - Target region of the container:
+* `region` - Region identifier hosting the container.
+* `location` - Target region of the container. **Deprecated**: use `region` instead. Contains:
   * `region` - Region identifier.
 * `archive` - Whether the container uses the Public Cloud Archive storage policy.
 * `type` - Access type of the container (`PRIVATE`, `PUBLIC`, `STATIC`).

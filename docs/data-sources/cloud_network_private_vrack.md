@@ -23,7 +23,7 @@ output "network_name" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) Network ID.
 
 ## Attributes Reference
@@ -31,7 +31,8 @@ The following arguments are supported:
 The following attributes are exported:
 
 * `name` - Network name.
-* `location` - Location of the network:
+* `region` - Region of the network.
+* `location` - **Deprecated**: use `region` instead. Location of the network:
   * `region` - Region of the network.
 * `description` - Network description.
 * `vlan_id` - VLAN ID of the network.

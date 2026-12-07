@@ -19,14 +19,15 @@ data "ovh_cloud_storage_object_bucket" "bucket" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) Bucket identifier, in the `<REGION>_<name>` form (e.g. `GRA_my-data-bucket`).
 
 ## Attributes Reference
 
 * `id` - Bucket identifier.
 * `name` - Bucket name.
-* `location` - Target geographic region of the bucket:
+* `region` - Region identifier of the bucket.
+* `location` - Target geographic region of the bucket. **Deprecated**: use `region` instead. Contains:
   * `region` - Region identifier.
 * `owner_user_id` - Container owner user ID.
 * `encryption` - Server-side encryption configuration:
@@ -34,7 +35,8 @@ data "ovh_cloud_storage_object_bucket" "bucket" {
 * `versioning` - Versioning configuration:
   * `status` - Versioning status (`DISABLED`, `ENABLED`, `SUSPENDED`).
 * `object_lock` - Object lock (WORM) configuration:
-  * `mode` - Object lock retention mode (`COMPLIANCE`, `GOVERNANCE`).
+  * `status` - Whether object lock is armed on the bucket (`ENABLED`, `DISABLED`).
+  * `mode` - Default retention mode (`COMPLIANCE`, `GOVERNANCE`), `null` without a default retention rule.
   * `retention_days` - Number of days to retain objects.
   * `retention_years` - Number of years to retain objects.
 * `tags` - Metadata tags for the bucket.
@@ -51,7 +53,8 @@ data "ovh_cloud_storage_object_bucket" "bucket" {
   * `versioning` - Current versioning configuration:
     * `status` - Versioning status.
   * `object_lock` - Current object lock configuration:
-    * `mode` - Object lock retention mode.
+    * `status` - Whether object lock is armed on the bucket (`ENABLED`, `DISABLED`).
+    * `mode` - Default retention mode, `null` without a default retention rule.
     * `retention_days` - Number of days to retain objects.
     * `retention_years` - Number of years to retain objects.
   * `tags` - Current metadata tags.

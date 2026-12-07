@@ -50,9 +50,10 @@ func (d *cloudInstanceSnapshotDataSource) Schema(ctx context.Context, req dataso
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -65,9 +66,15 @@ func (d *cloudInstanceSnapshotDataSource) Schema(ctx context.Context, req dataso
 				Computed:    true,
 				Description: "Snapshot name",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location of the snapshot",
+				Description: "Region",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location of the snapshot",
+				DeprecationMessage: "Use region.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -121,6 +128,7 @@ type cloudInstanceSnapshotDataSourceModel struct {
 	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Name           ovhtypes.TfStringValue `tfsdk:"name"`
+	Region         ovhtypes.TfStringValue `tfsdk:"region"`
 	Location       types.Object           `tfsdk:"location"`
 	InstanceId     ovhtypes.TfStringValue `tfsdk:"instance_id"`
 	MinDisk        types.Int64            `tfsdk:"min_disk"`
@@ -136,6 +144,11 @@ func (d *cloudInstanceSnapshotDataSource) Read(ctx context.Context, req datasour
 	var data cloudInstanceSnapshotDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -189,11 +202,10 @@ func (d *cloudInstanceSnapshotDataSource) Read(ctx context.Context, req datasour
 		}
 	}
 
+	regionValue := ovhtypes.TfStringValue{StringValue: types.StringValue(region)}
 	locObj, diags := types.ObjectValue(
 		map[string]attr.Type{"region": ovhtypes.TfStringType{}},
-		map[string]attr.Value{
-			"region": ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
-		},
+		map[string]attr.Value{"region": regionValue},
 	)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -202,6 +214,7 @@ func (d *cloudInstanceSnapshotDataSource) Read(ctx context.Context, req datasour
 
 	data.Id = ovhtypes.TfStringValue{StringValue: types.StringValue(b.Id)}
 	data.Name = ovhtypes.TfStringValue{StringValue: types.StringValue(name)}
+	data.Region = regionValue
 	data.Location = locObj
 	data.InstanceId = ovhtypes.TfStringValue{StringValue: types.StringValue(instanceId)}
 	data.MinDisk = types.Int64Value(minDisk)

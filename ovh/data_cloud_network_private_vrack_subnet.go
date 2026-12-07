@@ -48,8 +48,9 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Schema(ctx context.Context, r
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"network_id": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
@@ -71,9 +72,20 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Schema(ctx context.Context, r
 				Computed:    true,
 				Description: "CIDR address range for the subnet",
 			},
-			"location": schema.SingleNestedAttribute{
+			"region": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
-				Description: "Location details",
+				Description: "Region of the subnet",
+			},
+			"availability_zone": schema.StringAttribute{
+				CustomType:  ovhtypes.TfStringType{},
+				Computed:    true,
+				Description: "Availability zone of the subnet",
+			},
+			"location": schema.SingleNestedAttribute{
+				Computed:           true,
+				Description:        "Location details",
+				DeprecationMessage: "Use region and availability_zone.",
 				Attributes: map[string]schema.Attribute{
 					"region": schema.StringAttribute{
 						CustomType:  ovhtypes.TfStringType{},
@@ -103,7 +115,7 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Schema(ctx context.Context, r
 			},
 			"allocation_pools": schema.ListNestedAttribute{
 				Computed:    true,
-				Description: "IP address allocation pools",
+				Description: "Ranges inside the subnet that addresses are handed out from automatically. When omitted on an IPv4 subnet with no gatewayIp, the whole CIDR is used except its first host address (for 10.0.0.0/24: 10.0.0.2 to 10.0.0.254).",
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"start": schema.StringAttribute{
@@ -115,6 +127,24 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Schema(ctx context.Context, r
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
 							Description: "End IP address of the pool",
+						},
+					},
+				},
+			},
+			"host_routes": schema.ListNestedAttribute{
+				Computed:    true,
+				Description: "Static routes handed to the instances of the subnet through DHCP",
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"destination": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "CIDR reached through the next hop",
+						},
+						"next_hop": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "IP address, inside the subnet, that traffic to the destination is sent to",
 						},
 					},
 				},
@@ -229,6 +259,11 @@ func (d *cloudNetworkPrivateVrackSubnetDataSource) Read(ctx context.Context, req
 	var data CloudSubnetModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

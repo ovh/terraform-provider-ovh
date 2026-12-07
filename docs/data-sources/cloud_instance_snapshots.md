@@ -24,7 +24,7 @@ output "snapshot_ids" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `region` - (Required) Region where the instance snapshots reside.
 * `instance_id` - (Required) ID of the instance whose snapshots to list.
 
@@ -35,7 +35,8 @@ The following attributes are exported:
 * `snapshots` - List of snapshots for the instance:
   * `id` - Snapshot ID.
   * `name` - Snapshot name.
-  * `location` - Location of the snapshot:
+  * `region` - Region.
+  * `location` - **Deprecated**: use `region` instead. Location of the snapshot:
     * `region` - Region.
   * `instance_id` - ID of the snapshotted instance.
   * `size` - Image size in bytes.

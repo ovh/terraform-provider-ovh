@@ -9,9 +9,14 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
@@ -46,7 +51,7 @@ func TestUnitCloudInstanceModelToCreate(t *testing.T) {
 			SSHKeyName:       strVal("mykey"),
 			GroupId:          strNull(),
 			Networks:         types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
-			VolumeIds:        ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListNull(ovhtypes.TfStringType{})},
+			Volumes:          types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
 			SecurityGroupIds: customStringList("sg-1"),
 			Shares:           types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
 		},
@@ -98,7 +103,7 @@ func TestUnitCloudInstanceModelToUpdate(t *testing.T) {
 			ImageId:          strVal("image-uuid"),
 			PowerState:       strVal("SHUTOFF"),
 			Networks:         types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
-			VolumeIds:        ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListNull(ovhtypes.TfStringType{})},
+			Volumes:          types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
 			SecurityGroupIds: ovhtypes.TfListNestedValue[ovhtypes.TfStringValue]{ListValue: basetypes.NewListNull(ovhtypes.TfStringType{})},
 			Shares:           types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
 		},
@@ -460,8 +465,8 @@ func TestUnitCloudInstanceMergeWithNoTargetSpecTypedNulls(t *testing.T) {
 	if m.Shares.ElementType(ctx) == nil {
 		t.Fatal("shares must carry an element type")
 	}
-	if m.VolumeIds.ElementType(ctx) == nil {
-		t.Fatal("volume_ids must carry an element type")
+	if m.Volumes.ElementType(ctx) == nil {
+		t.Fatal("volumes must carry an element type")
 	}
 	if m.SecurityGroupIds.ElementType(ctx) == nil {
 		t.Fatal("security_group_ids must carry an element type")
@@ -486,12 +491,12 @@ func nullCustomStringList() ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] {
 func TestUnitCloudInstanceSecurityGroupsNullVersusEmpty(t *testing.T) {
 	base := CloudInstanceResourceModel{
 		CloudInstanceModel: CloudInstanceModel{
-			Region:    strVal("GRA11"),
-			Name:      strVal("web-1"),
-			FlavorId:  strVal("flavor-uuid"),
-			Networks:  types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
-			VolumeIds: nullCustomStringList(),
-			Shares:    types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
+			Region:   strVal("GRA11"),
+			Name:     strVal("web-1"),
+			FlavorId: strVal("flavor-uuid"),
+			Networks: types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
+			Volumes:  types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
+			Shares:   types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
 		},
 		UserData: strNull(),
 	}
@@ -649,7 +654,7 @@ func userDataUpdateModel(planned ovhtypes.TfStringValue) *CloudInstanceResourceM
 			Name:             strVal("web-1"),
 			FlavorId:         strVal("flavor-uuid"),
 			Networks:         types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
-			VolumeIds:        nullCustomStringList(),
+			Volumes:          types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
 			SecurityGroupIds: nullCustomStringList(),
 			Shares:           types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
 		},
@@ -735,7 +740,7 @@ func TestUnitCloudInstanceUpdateBodyCarriesEveryMutableField(t *testing.T) {
 			ImageId:          strVal("image-uuid"),
 			PowerState:       strVal("ACTIVE"),
 			Networks:         networks,
-			VolumeIds:        customStringList("vol-1"),
+			Volumes:          volumeRefList(map[string]string{"vol-1": ""}),
 			SecurityGroupIds: customStringList("sg-1"),
 			Shares:           shares,
 		},
@@ -753,7 +758,7 @@ func TestUnitCloudInstanceUpdateBodyCarriesEveryMutableField(t *testing.T) {
 			ImageId:          strNull(),
 			PowerState:       strNull(),
 			Networks:         types.ListNull(types.ObjectType{AttrTypes: instanceNetworkRefAttrTypes()}),
-			VolumeIds:        nullCustomStringList(),
+			Volumes:          types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
 			SecurityGroupIds: emptyCustomStringList(),
 			Shares:           types.ListNull(types.ObjectType{AttrTypes: instanceShareRefAttrTypes()}),
 		},
@@ -772,7 +777,7 @@ func TestUnitCloudInstanceUpdateBodyCarriesEveryMutableField(t *testing.T) {
 				`"flavor":{"id":"flavor-uuid"}`,
 				`"image":{"id":"image-uuid"}`,
 				`"networks":[{"id":"net-1","subnetId":"sub-1"}]`,
-				`"volumes":[{"id":"vol-1"}]`,
+				`"volumes":[{"id":"vol-1","role":"DATA"}]`,
 				`"shares":[{"id":"share-1","accessLevel":"READ_ONLY"}]`,
 				`"powerState":"ACTIVE"`,
 				`"securityGroups":[{"id":"sg-1"}]`,
@@ -940,4 +945,385 @@ func TestUnitCloudInstanceModelsMatchSchemas(t *testing.T) {
 	if dsFields["user_data"] || dsAttrs["user_data"] {
 		t.Fatal("the data source must NOT expose user_data: the API never returns it, so there is nothing to read back")
 	}
+}
+
+// volumeRefList builds a root volumes list from id -> role, in id order. An
+// empty role stands for an omitted one.
+func volumeRefList(roles map[string]string) types.List {
+	ids := make([]string, 0, len(roles))
+	for id := range roles {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	items := make([]attr.Value, 0, len(ids))
+	for _, id := range ids {
+		role := strNull()
+		if roles[id] != "" {
+			role = strVal(roles[id])
+		}
+		obj, _ := types.ObjectValue(instanceVolumeRefAttrTypes(), map[string]attr.Value{"id": strVal(id), "role": role})
+		items = append(items, obj)
+	}
+	return types.ListValueMust(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}, items)
+}
+
+func TestUnitCloudInstanceVolumesToAPI(t *testing.T) {
+	got := volumesToAPI(volumeRefList(map[string]string{"vol-a": "BOOT", "vol-b": ""}))
+	want := []CloudInstanceAPIVolumeRef{{Id: "vol-a", Role: "BOOT"}, {Id: "vol-b", Role: "DATA"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("volumesToAPI = %+v, want %+v", got, want)
+	}
+	if ids := bootVolumeIds(volumeRefList(map[string]string{"vol-a": "BOOT", "vol-b": "DATA"})); !reflect.DeepEqual(ids, []string{"vol-a"}) {
+		t.Fatalf("bootVolumeIds = %v, want [vol-a]", ids)
+	}
+	if volumesToAPI(types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()})) != nil {
+		t.Fatal("a null list must give no volumes")
+	}
+}
+
+// A boot-from-volume instance: the API echoes the BOOT volume, image is null,
+// and the role lands in both targetSpec-shaped volumes and current_state.volumes.
+func TestUnitCloudInstanceMergeWithVolumeRole(t *testing.T) {
+	ctx := context.Background()
+	m := &CloudInstanceModel{}
+	resp := &CloudInstanceAPIResponse{
+		Id: "inst-boot",
+		TargetSpec: &CloudInstanceAPITargetSpec{
+			Name:    "boot",
+			Flavor:  &CloudInstanceRef{Id: "f"},
+			Volumes: []CloudInstanceAPIVolumeRef{{Id: "vol-boot", Role: "BOOT"}, {Id: "vol-data"}},
+		},
+		CurrentState: &CloudInstanceAPICurrentState{
+			Volumes: []CloudInstanceAPIVolume{{Id: "vol-boot", Role: "BOOT"}, {Id: "vol-data"}},
+		},
+	}
+	m.MergeWith(ctx, resp, m.priorSpec())
+
+	if got := volumesToAPI(m.Volumes); !reflect.DeepEqual(got, []CloudInstanceAPIVolumeRef{{Id: "vol-boot", Role: "BOOT"}, {Id: "vol-data", Role: "DATA"}}) {
+		t.Fatalf("volumes = %+v", got)
+	}
+	if !m.ImageId.IsNull() {
+		t.Fatalf("image_id = %q, want null", m.ImageId.ValueString())
+	}
+	var roles []string
+	for _, e := range m.CurrentState.Attributes()["volumes"].(types.List).Elements() {
+		roles = append(roles, e.(types.Object).Attributes()["role"].(ovhtypes.TfStringValue).ValueString())
+	}
+	if !reflect.DeepEqual(roles, []string{"BOOT", "DATA"}) {
+		t.Fatalf("current_state.volumes roles = %v, want [BOOT DATA]", roles)
+	}
+}
+
+// volumeCfg is the volume-related part of a configuration.
+type volumeCfg struct {
+	// imageKept: image_id is in the plan, kept from the state, but left out of the
+	// configuration (Optional+Computed, as after an import).
+	imageKept bool
+	// create: no prior state at all, as in the create plan of a replacement.
+	create  bool
+	image   ovhtypes.TfStringValue
+	volumes types.List
+}
+
+func newVolumeCfg() volumeCfg {
+	return volumeCfg{
+		image:   strNull(),
+		volumes: types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}),
+	}
+}
+
+func TestUnitCloudInstanceValidateConfigVolumes(t *testing.T) {
+	ctx := context.Background()
+	r := &cloudInstanceResource{}
+	var sch fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &sch)
+
+	with := func(f func(c *volumeCfg)) volumeCfg {
+		c := newVolumeCfg()
+		f(&c)
+		return c
+	}
+	cases := []struct {
+		name    string
+		cfg     volumeCfg
+		wantErr bool
+	}{
+		{"nothing", with(func(c *volumeCfg) { c.image = strVal("img") }), false},
+		{"volumes alone", with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"v1": "BOOT", "v2": ""}) }), false},
+		{"BOOT volume with an image", with(func(c *volumeCfg) {
+			c.image = strVal("img")
+			c.volumes = volumeRefList(map[string]string{"v1": "BOOT"})
+		}), true},
+		{"two BOOT volumes", with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"v1": "BOOT", "v2": "BOOT"}) }), true},
+		{"DATA volumes with an image", with(func(c *volumeCfg) {
+			c.image = strVal("img")
+			c.volumes = volumeRefList(map[string]string{"v1": "DATA"})
+		}), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := tfsdk.Config{Schema: sch.Schema, Raw: instanceConfigRaw(t, sch.Schema, tc.cfg)}
+			var resp fwresource.ValidateConfigResponse
+			r.ValidateConfig(ctx, fwresource.ValidateConfigRequest{Config: cfg}, &resp)
+			if resp.Diagnostics.HasError() != tc.wantErr {
+				t.Fatalf("error = %v, want %v: %v", resp.Diagnostics.HasError(), tc.wantErr, resp.Diagnostics)
+			}
+		})
+	}
+}
+
+// instanceConfigRaw builds a raw config with only volumes and image_id set.
+func instanceConfigRaw(t *testing.T, sch schema.Schema, c volumeCfg) tftypes.Value {
+	t.Helper()
+	st := tfsdk.State{Schema: sch, Raw: tftypes.NewValue(sch.Type().TerraformType(context.Background()), nil)}
+	ctx := context.Background()
+	for name, v := range map[string]any{"image_id": c.image, "volumes": c.volumes} {
+		if d := st.SetAttribute(ctx, path.Root(name), v); d.HasError() {
+			t.Fatal(d)
+		}
+	}
+	return st.Raw
+}
+
+// volumes is Optional+Computed: reading back always fills it from
+// targetSpec.volumes, whether the configuration sets it or not.
+func TestUnitCloudInstanceVolumesRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	resp := func() *CloudInstanceAPIResponse {
+		return &CloudInstanceAPIResponse{
+			Id: "i",
+			TargetSpec: &CloudInstanceAPITargetSpec{
+				Name: "n", Flavor: &CloudInstanceRef{Id: "f"},
+				Volumes: []CloudInstanceAPIVolumeRef{{Id: "boot", Role: "BOOT"}, {Id: "d1"}, {Id: "d2", Role: "DATA"}},
+			},
+		}
+	}
+	nullVols := types.ListNull(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()})
+	volIds := func(l types.List) []string {
+		var out []string
+		for _, e := range l.Elements() {
+			out = append(out, e.(types.Object).Attributes()["id"].(interface{ ValueString() string }).ValueString())
+		}
+		return out
+	}
+	want := []string{"boot", "d1", "d2"}
+	models := map[string]*CloudInstanceModel{
+		"config uses volumes":   {Volumes: volumeRefList(map[string]string{"boot": "BOOT"})},
+		"import or data source": {Volumes: nullVols},
+	}
+	for name, m := range models {
+		t.Run(name, func(t *testing.T) {
+			m.MergeWith(ctx, resp(), m.priorSpec())
+			if !reflect.DeepEqual(volIds(m.Volumes), want) {
+				t.Fatalf("volumes must be filled in the API order: %v", volIds(m.Volumes))
+			}
+		})
+	}
+	t.Run("no volume at all stays null", func(t *testing.T) {
+		m := &CloudInstanceModel{Volumes: nullVols}
+		r := resp()
+		r.TargetSpec.Volumes = nil
+		m.MergeWith(ctx, r, m.priorSpec())
+		if !m.Volumes.IsNull() {
+			t.Fatal("volumes must stay null")
+		}
+	})
+
+	// The API does not promise to keep the order of the list: a configured list
+	// must round-trip in its own order, unknown volumes last.
+	t.Run("API reorder, volumes configured", func(t *testing.T) {
+		// volumeRefList sorts ids: d1, d2 (boot not configured, comes last).
+		m := &CloudInstanceModel{Volumes: volumeRefList(map[string]string{"d2": "", "d1": ""})}
+		m.MergeWith(ctx, resp(), m.priorSpec())
+		if want := []string{"d1", "d2", "boot"}; !reflect.DeepEqual(volIds(m.Volumes), want) {
+			t.Fatalf("prior order must win: volumes=%v", volIds(m.Volumes))
+		}
+	})
+	t.Run("API reorder, configured volume detached", func(t *testing.T) {
+		m := &CloudInstanceModel{Volumes: volumeRefList(map[string]string{"d2": "", "gone": ""})}
+		m.MergeWith(ctx, resp(), m.priorSpec())
+		if want := []string{"d2", "boot", "d1"}; !reflect.DeepEqual(volIds(m.Volumes), want) {
+			t.Fatalf("prior order must win, detached volume dropped: volumes=%v", volIds(m.Volumes))
+		}
+	})
+}
+
+// ModifyPlan end to end: keeping the boot volume must not replace the instance,
+// while changing the boot volume must.
+func TestUnitCloudInstanceModifyPlanBootVolume(t *testing.T) {
+	ctx := context.Background()
+	r := &cloudInstanceResource{}
+	var sch fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &sch)
+
+	raw := func(c volumeCfg) tftypes.Value { return instanceConfigRaw(t, sch.Schema, c) }
+	// A create plan, as the framework builds it: with no state, every
+	// Optional+Computed attribute the configuration leaves out is unknown.
+	createPlanRaw := func(c volumeCfg) tftypes.Value {
+		if c.image.IsNull() {
+			c.image = ovhtypes.TfStringValue{StringValue: types.StringUnknown()}
+		}
+		if c.volumes.IsNull() {
+			c.volumes = types.ListUnknown(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()})
+		}
+		return raw(c)
+	}
+	with := func(f func(c *volumeCfg)) volumeCfg {
+		c := newVolumeCfg()
+		f(&c)
+		return c
+	}
+	volsB := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "BOOT", "d": ""}) })
+	volsD := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "", "d": "BOOT"}) })
+	volsDataOnly := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "DATA", "d": "DATA"}) })
+	volsDOnlyData := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"d": "DATA"}) })
+	// Entries with an unknown id or role, as for a volume created in the same apply.
+	unknownRef := func(role ovhtypes.TfStringValue) attr.Value {
+		obj, _ := types.ObjectValue(instanceVolumeRefAttrTypes(), map[string]attr.Value{"id": ovhtypes.TfStringValue{StringValue: types.StringUnknown()}, "role": role})
+		return obj
+	}
+	withUnknown := func(roles map[string]string, extra ...attr.Value) types.List {
+		items := append(volumeRefList(roles).Elements(), extra...)
+		return types.ListValueMust(types.ObjectType{AttrTypes: instanceVolumeRefAttrTypes()}, items)
+	}
+	newBootVolume := with(func(c *volumeCfg) {
+		c.volumes = withUnknown(map[string]string{"b": "", "d": ""}, unknownRef(strVal("BOOT")))
+	})
+	newDataVolume := with(func(c *volumeCfg) { c.volumes = withUnknown(map[string]string{"b": "BOOT"}, unknownRef(strNull())) })
+	unknownRole := with(func(c *volumeCfg) {
+		c.volumes = withUnknown(map[string]string{"b": "BOOT"}, unknownRef(ovhtypes.TfStringValue{StringValue: types.StringUnknown()}))
+	})
+	createUnknownRole := with(func(c *volumeCfg) {
+		c.volumes = withUnknown(map[string]string{"d": ""}, unknownRef(ovhtypes.TfStringValue{StringValue: types.StringUnknown()}))
+		c.create = true
+	})
+	imageNewBootVolume := with(func(c *volumeCfg) {
+		c.image = strVal("img")
+		c.imageKept = true
+		c.volumes = withUnknown(nil, unknownRef(strVal("BOOT")))
+	})
+	imageKeptBoot := with(func(c *volumeCfg) {
+		c.image = strVal("img")
+		c.imageKept = true
+		c.volumes = volumeRefList(map[string]string{"b": "BOOT"})
+	})
+	volsNoRole := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "", "d": ""}) })
+	createNoRole := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "", "d": ""}); c.create = true })
+	createRoleBoot := with(func(c *volumeCfg) {
+		c.volumes = volumeRefList(map[string]string{"b": "BOOT", "d": ""})
+		c.create = true
+	})
+	// The boot moves to d while b, the current boot, keeps no role: one BOOT in
+	// the configuration, and b must not be promoted from the state next to it.
+	volsMoveBootKeepB := with(func(c *volumeCfg) { c.volumes = volumeRefList(map[string]string{"b": "", "d": "BOOT"}) })
+	withImage := with(func(c *volumeCfg) { c.image = strVal("img"); c.volumes = volumeRefList(map[string]string{"d": "DATA"}) })
+	configOf := func(c volumeCfg) volumeCfg {
+		if c.imageKept {
+			c.image = strNull()
+		}
+		return c
+	}
+	cases := []struct {
+		name        string
+		state       volumeCfg
+		plan        volumeCfg
+		wantReplace bool
+		wantError   string
+	}{
+		{"unchanged", volsB, volsB, false, ""},
+		{"volumes, another volume becomes BOOT", volsB, volsD, true, ""},
+		// The API keeps the stored BOOT role, so dropping it on the boot volume
+		// leaves no boot source: an error, never a replacement that cannot be created.
+		{"boot volume turned into DATA", volsB, volsDataOnly, false, "Boot volume cannot become DATA"},
+		{"boot volume removed from volumes", volsB, volsDOnlyData, false, "Boot volume cannot be detached"},
+		// A BOOT volume created in the same apply has an unknown id: a new boot
+		// volume for sure, so a replacement. An unknown DATA volume or an unknown
+		// role says nothing about the boot volume.
+		{"new boot volume created in the same apply", volsB, newBootVolume, true, ""},
+		{"new data volume created in the same apply", volsB, newDataVolume, false, ""},
+		{"unknown role", volsB, unknownRole, false, ""},
+		{"create plan, unknown role and no image", newVolumeCfg(), createUnknownRole, false, ""},
+		{"image kept from state, BOOT volume created in the same apply", withImage, imageNewBootVolume, false, "Two boot sources"},
+		// image_id kept from the state next to a BOOT volume: the instance would be
+		// replaced, then created with two boot sources, which the API refuses.
+		{"image kept from state, BOOT volume added", withImage, imageKeptBoot, false, "Two boot sources"},
+		// The current boot volume is unknown (no BOOT role in the state): nothing says
+		// the plan changes it, so no replacement, and no error either. The API decides.
+		{"state without BOOT role", volsNoRole, volsD, false, ""},
+		// volumes is not in the state at all, as right after an upgrade with -refresh=false.
+		{"state without volumes (upgrade, no refresh)", newVolumeCfg(), volsD, false, ""},
+		// The create plan of a replacement has no state: a role left out cannot be
+		// BOOT, and no image means no boot source, which the API refuses after the
+		// instance is gone.
+		{"create plan, volumes without role and no image", newVolumeCfg(), createNoRole, false, "No boot source"},
+		{"create plan, volumes with BOOT", newVolumeCfg(), createRoleBoot, false, ""},
+		// The boot moves to d while b, the current boot, keeps no role: b must not
+		// be promoted to BOOT next to d. A replacement, and a single BOOT.
+		{"boot moves, current boot volume left without role", volsB, volsMoveBootKeepB, true, ""},
+		{"image: adding a data volume", withImage, with(func(c *volumeCfg) {
+			c.image = strVal("img")
+			c.volumes = volumeRefList(map[string]string{"d": "DATA", "e": "DATA"})
+		}), false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateRaw, planRaw := raw(tc.state), raw(tc.plan)
+			if tc.plan.create {
+				stateRaw = tftypes.NewValue(sch.Schema.Type().TerraformType(ctx), nil)
+				planRaw = createPlanRaw(tc.plan)
+			}
+			req := fwresource.ModifyPlanRequest{
+				State:  tfsdk.State{Schema: sch.Schema, Raw: stateRaw},
+				Plan:   tfsdk.Plan{Schema: sch.Schema, Raw: planRaw},
+				Config: tfsdk.Config{Schema: sch.Schema, Raw: raw(configOf(tc.plan))},
+			}
+			resp := &fwresource.ModifyPlanResponse{}
+			r.ModifyPlan(ctx, req, resp)
+			if tc.wantError != "" {
+				if !resp.Diagnostics.HasError() || len(resp.RequiresReplace) > 0 {
+					t.Fatalf("want an error and no replacement, got diagnostics=%v replace=%v", resp.Diagnostics, resp.RequiresReplace)
+				}
+				if got := resp.Diagnostics.Errors()[0].Summary(); got != tc.wantError {
+					t.Fatalf("error = %q, want %q", got, tc.wantError)
+				}
+				return
+			}
+			if resp.Diagnostics.HasError() {
+				t.Fatal(resp.Diagnostics)
+			}
+			if got := len(resp.RequiresReplace) > 0; got != tc.wantReplace {
+				t.Fatalf("replace = %v, want %v", got, tc.wantReplace)
+			}
+		})
+	}
+}
+
+// The volume plan modifiers, called as the framework does: the plan they read
+// already has every computed attribute the configuration leaves out marked
+// unknown, since another attribute differs from the state.
+func TestUnitCloudInstanceVolumePlanModifiers(t *testing.T) {
+	ctx := context.Background()
+	r := &cloudInstanceResource{}
+	var sch fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &sch)
+	raw := func(c volumeCfg) tftypes.Value { return instanceConfigRaw(t, sch.Schema, c) }
+
+	t.Run("role: current boot volume left without role while another is BOOT", func(t *testing.T) {
+		state := volumeCfg{image: strNull(), volumes: volumeRefList(map[string]string{"b": "BOOT"})}
+		cfg := volumeCfg{image: strNull(), volumes: volumeRefList(map[string]string{"b": "", "d": "BOOT"})}
+		req := planmodifier.StringRequest{
+			Path:        path.Root("volumes").AtListIndex(0).AtName("role"),
+			Config:      tfsdk.Config{Schema: sch.Schema, Raw: raw(cfg)},
+			ConfigValue: types.StringNull(),
+			Plan:        tfsdk.Plan{Schema: sch.Schema, Raw: raw(cfg)},
+			PlanValue:   types.StringUnknown(),
+			State:       tfsdk.State{Schema: sch.Schema, Raw: raw(state)},
+			StateValue:  types.StringValue("BOOT"),
+		}
+		resp := &planmodifier.StringResponse{PlanValue: req.PlanValue}
+		roleDefaultsToData().PlanModifyString(ctx, req, resp)
+		if resp.PlanValue.ValueString() != "DATA" {
+			t.Fatalf("b must become DATA, d is the BOOT volume: got %v", resp.PlanValue)
+		}
+	})
 }

@@ -50,9 +50,10 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Schema(ctx context.Context, r
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -87,9 +88,15 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Schema(ctx context.Context, r
 							Computed:    true,
 							Description: "Backup description",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the backup",
+							Description: "Region of the backup",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the backup",
+							DeprecationMessage: "Use region.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -106,6 +113,11 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Schema(ctx context.Context, r
 						"size": schema.Int64Attribute{
 							Computed:    true,
 							Description: "Size of the backup in GB",
+						},
+						"status": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "Backup status",
 						},
 						"resource_status": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
@@ -133,11 +145,13 @@ func backupListItemAttrTypes() map[string]attr.Type {
 		"id":          ovhtypes.TfStringType{},
 		"name":        ovhtypes.TfStringType{},
 		"description": ovhtypes.TfStringType{},
+		"region":      ovhtypes.TfStringType{},
 		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
 			"region": ovhtypes.TfStringType{},
 		}},
 		"volume_id":       ovhtypes.TfStringType{},
 		"size":            types.Int64Type,
+		"status":          ovhtypes.TfStringType{},
 		"resource_status": ovhtypes.TfStringType{},
 	}
 }
@@ -146,6 +160,11 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 	var data cloudStorageBlockVolumeBackupsDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -180,9 +199,11 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 		}
 
 		size := int64(0)
+		status := ""
 		region := data.Region.ValueString()
 		if b.CurrentState != nil {
 			size = b.CurrentState.Size
+			status = b.CurrentState.Status
 			if b.CurrentState.VolumeId != "" {
 				volumeId = b.CurrentState.VolumeId
 			}
@@ -214,9 +235,11 @@ func (d *cloudStorageBlockVolumeBackupsDataSource) Read(ctx context.Context, req
 				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(b.Id)},
 				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"description":     ovhtypes.TfStringValue{StringValue: types.StringValue(description)},
+				"region":          ovhtypes.TfStringValue{StringValue: types.StringValue(region)},
 				"location":        locObj,
 				"volume_id":       ovhtypes.TfStringValue{StringValue: types.StringValue(volumeId)},
 				"size":            types.Int64Value(size),
+				"status":          ovhtypes.TfStringValue{StringValue: types.StringValue(status)},
 				"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(b.ResourceStatus)},
 			},
 		)

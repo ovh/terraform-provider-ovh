@@ -49,8 +49,9 @@ func (d *cloudKeyManagerSecretsDataSource) Schema(ctx context.Context, req datas
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"secrets": schema.ListNestedAttribute{
 				Computed:    true,
@@ -82,7 +83,9 @@ func (d *cloudKeyManagerSecretsDataSource) Schema(ctx context.Context, req datas
 							Computed:    true,
 							Description: "Secret readiness status",
 						},
-						"location": keyManagerLocationDataSourceSchema(),
+						"region":            keyManagerRegionDataSourceSchema(),
+						"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
+						"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 						"name": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -109,6 +112,11 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/keyManager/secret"
 
 	var apiSecrets []CloudKeyManagerSecretAPIResponse
@@ -125,10 +133,12 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 		name := ""
 		secretType := ""
 		locationObj := types.ObjectNull(keyManagerLocationAttrTypes())
+		region, availabilityZone := keyManagerRootLocation(nil)
 		if s.TargetSpec != nil {
 			name = s.TargetSpec.Name
 			secretType = s.TargetSpec.SecretType
 			locationObj = buildKeyManagerLocationObject(s.TargetSpec.Location)
+			region, availabilityZone = keyManagerRootLocation(s.TargetSpec.Location)
 		}
 
 		var currentStateObj types.Object
@@ -141,15 +151,17 @@ func (d *cloudKeyManagerSecretsDataSource) Read(ctx context.Context, req datasou
 		itemObj, _ := types.ObjectValue(
 			KeyManagerSecretListItemAttrTypes(),
 			map[string]attr.Value{
-				"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
-				"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.Checksum)},
-				"created_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(s.CreatedAt)},
-				"updated_at":      ovhtypes.TfStringValue{StringValue: types.StringValue(s.UpdatedAt)},
-				"resource_status": ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
-				"location":        locationObj,
-				"name":            ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
-				"secret_type":     ovhtypes.TfStringValue{StringValue: types.StringValue(secretType)},
-				"current_state":   currentStateObj,
+				"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(s.Id)},
+				"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(s.Checksum)},
+				"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.CreatedAt)},
+				"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(s.UpdatedAt)},
+				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(s.ResourceStatus)},
+				"region":            region,
+				"availability_zone": availabilityZone,
+				"location":          locationObj,
+				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
+				"secret_type":       ovhtypes.TfStringValue{StringValue: types.StringValue(secretType)},
+				"current_state":     currentStateObj,
 			},
 		)
 		secretValues = append(secretValues, itemObj)

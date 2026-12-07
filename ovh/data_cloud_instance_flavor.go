@@ -51,20 +51,20 @@ func instanceCatalogLocationDataSourceAttribute(description string) schema.Singl
 		Computed:            true,
 		Description:         description,
 		MarkdownDescription: description,
+		DeprecationMessage:  "Use region and availability_zone.",
 		Attributes: map[string]schema.Attribute{
-			"region": schema.StringAttribute{
-				CustomType:          ovhtypes.TfStringType{},
-				Computed:            true,
-				Description:         instanceCatalogLocationRegionDescription,
-				MarkdownDescription: instanceCatalogLocationRegionDescription,
-			},
-			"availability_zone": schema.StringAttribute{
-				CustomType:          ovhtypes.TfStringType{},
-				Computed:            true,
-				Description:         instanceCatalogLocationAZDescription,
-				MarkdownDescription: instanceCatalogLocationAZDescription,
-			},
+			"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
+			"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
 		},
+	}
+}
+
+func instanceCatalogStringDataSourceAttribute(description string) schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:          ovhtypes.TfStringType{},
+		Computed:            true,
+		Description:         description,
+		MarkdownDescription: description,
 	}
 }
 
@@ -121,6 +121,8 @@ func instanceFlavorDataSourceAttributes() map[string]schema.Attribute {
 			Description:         "Free-form description of the flavor as reported by the backend. May be empty when no description is advertised for this flavor.",
 			MarkdownDescription: "Free-form description of the flavor as reported by the backend. May be empty when no description is advertised for this flavor.",
 		},
+		"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
+		"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
 		"location": instanceCatalogLocationDataSourceAttribute(
 			"Region (and, where applicable, availability zone) where this flavor is offered. The flavor catalog is per-region: a flavor returned for one region is not guaranteed to exist, or to carry the same characteristics, in another.",
 		),
@@ -131,9 +133,10 @@ func (d *cloudInstanceFlavorDataSource) Schema(ctx context.Context, req datasour
 	attrs := instanceFlavorDataSourceAttributes()
 	attrs["service_name"] = schema.StringAttribute{
 		CustomType:          ovhtypes.TfStringType{},
-		Required:            true,
-		Description:         "Service name of the resource representing the id of the cloud project",
-		MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+		Optional:            true,
+		Computed:            true,
+		Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+		MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 	}
 	attrs["id"] = schema.StringAttribute{
 		CustomType:          ovhtypes.TfStringType{},
@@ -152,6 +155,11 @@ func (d *cloudInstanceFlavorDataSource) Schema(ctx context.Context, req datasour
 func (d *cloudInstanceFlavorDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data CloudInstanceFlavorModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

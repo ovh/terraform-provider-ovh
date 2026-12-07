@@ -23,7 +23,7 @@ output "snapshot_status" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) Snapshot ID.
 
 ## Attributes Reference
@@ -31,7 +31,8 @@ The following arguments are supported:
 The following attributes are exported:
 
 * `name` - Snapshot name.
-* `location` - Location of the snapshot:
+* `region` - Region.
+* `location` - **Deprecated**: use `region` instead. Location of the snapshot:
   * `region` - Region.
 * `instance_id` - ID of the snapshotted instance.
 * `min_disk` - Minimum disk size in GB required to boot.

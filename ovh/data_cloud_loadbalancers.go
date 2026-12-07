@@ -79,8 +79,9 @@ func (d *cloudLoadbalancersDataSource) Schema(ctx context.Context, req datasourc
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"loadbalancers": schema.ListNestedAttribute{
 				Computed:    true,
@@ -174,6 +175,11 @@ func (d *cloudLoadbalancersDataSource) Read(ctx context.Context, req datasource.
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/loadbalancer"
 
 	var responseData []CloudLoadbalancerAPIResponse
@@ -226,10 +232,15 @@ func buildLoadbalancerListItemObject(ctx context.Context, response *CloudLoadbal
 				ipVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Network.IP)}
 			}
 
+			vipNetworkID := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+			if response.TargetSpec.Network.ID != "" {
+				vipNetworkID = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Network.ID)}
+			}
+
 			networkVal, _ = types.ObjectValue(
 				LoadbalancerNetworkAttrTypes(),
 				map[string]attr.Value{
-					"id":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Network.ID)},
+					"id":        vipNetworkID,
 					"subnet_id": ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Network.SubnetID)},
 					"ip":        ipVal,
 				},

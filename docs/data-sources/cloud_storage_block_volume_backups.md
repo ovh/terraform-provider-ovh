@@ -18,7 +18,7 @@ data "ovh_cloud_storage_block_volume_backups" "backups" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `region` - (Required) The region where the backups reside.
 * `volume_id` - (Required) The ID of the volume whose backups to list.
 
@@ -28,8 +28,10 @@ data "ovh_cloud_storage_block_volume_backups" "backups" {
   * `id` - Backup ID.
   * `name` - Backup name.
   * `description` - Backup description.
-  * `location` - Location of the backup:
+  * `region` - Region of the backup.
+  * `location` - **Deprecated**: use `region` instead. Location of the backup:
     * `region` - Region.
   * `volume_id` - ID of the backed-up volume.
   * `size` - Size of the backup in GB.
+  * `status` - Backup status (`AVAILABLE`, `CREATING`, `DELETED`, `DELETING`, `ERROR`, `ERROR_DELETING`, `ERROR_RESTORING`, `RESTORING`, `UNMANAGING`).
   * `resource_status` - Backup readiness in the system (`CREATING`, `DELETING`, `ERROR`, `OUT_OF_SYNC`, `READY`, `UPDATING`).

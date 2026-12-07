@@ -59,6 +59,7 @@ data "ovh_cloud_storage_file_share_network" "network" {
 						"ovh_cloud_network_private_vrack_subnet.vrack_subnet", "id",
 					),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_network.network", "location.region", region),
+					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_network.network", "region", region),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_network.network", "checksum"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_network.network", "resource_status"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_network.network", "current_state.network_id"),

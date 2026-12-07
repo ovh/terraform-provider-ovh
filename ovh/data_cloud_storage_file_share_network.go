@@ -72,9 +72,20 @@ func fileShareNetworkDataSourceAttributes() map[string]schema.Attribute {
 			Computed:    true,
 			Description: "ID of the subnet",
 		},
-		"location": schema.SingleNestedAttribute{
+		"region": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
-			Description: "Location of the share network",
+			Description: "Region where the share network resides",
+		},
+		"availability_zone": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
+			Computed:    true,
+			Description: "Availability zone where the share network resides",
+		},
+		"location": schema.SingleNestedAttribute{
+			Computed:           true,
+			Description:        "Location of the share network",
+			DeprecationMessage: "Use region and availability_zone.",
 			Attributes: map[string]schema.Attribute{
 				"region": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
@@ -157,9 +168,10 @@ func (d *cloudStorageFileShareNetworkDataSource) Schema(ctx context.Context, req
 	attrs := map[string]schema.Attribute{
 		"service_name": schema.StringAttribute{
 			CustomType:          ovhtypes.TfStringType{},
-			Required:            true,
-			Description:         "Service name of the resource representing the id of the cloud project",
-			MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+			Optional:            true,
+			Computed:            true,
+			Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+			MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 		},
 		"id": schema.StringAttribute{
 			CustomType:          ovhtypes.TfStringType{},
@@ -185,24 +197,31 @@ func (d *cloudStorageFileShareNetworkDataSource) Schema(ctx context.Context, req
 
 // cloudStorageFileShareNetworkDataSourceModel is the Terraform state model for this data source.
 type cloudStorageFileShareNetworkDataSourceModel struct {
-	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Name           ovhtypes.TfStringValue `tfsdk:"name"`
-	Description    ovhtypes.TfStringValue `tfsdk:"description"`
-	NetworkId      ovhtypes.TfStringValue `tfsdk:"network_id"`
-	SubnetId       ovhtypes.TfStringValue `tfsdk:"subnet_id"`
-	Location       types.Object           `tfsdk:"location"`
-	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
-	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`
-	UpdatedAt      ovhtypes.TfStringValue `tfsdk:"updated_at"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
-	CurrentState   types.Object           `tfsdk:"current_state"`
+	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	Description      ovhtypes.TfStringValue `tfsdk:"description"`
+	NetworkId        ovhtypes.TfStringValue `tfsdk:"network_id"`
+	SubnetId         ovhtypes.TfStringValue `tfsdk:"subnet_id"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
+	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
+	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	CurrentState     types.Object           `tfsdk:"current_state"`
 }
 
 func (d *cloudStorageFileShareNetworkDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data cloudStorageFileShareNetworkDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -242,10 +261,14 @@ func mapFileShareNetworkToDataSourceModel(v *CloudStorageFileShareNetworkAPIResp
 			data.SubnetId = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Subnet.Id)}
 		}
 		if v.TargetSpec.Location != nil {
+			data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)}
+			if v.TargetSpec.Location.AvailabilityZone != "" {
+				data.AvailabilityZone = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)}
+			}
 			data.Location, _ = types.ObjectValue(
 				fileShareNetworkLocationAttrTypes(),
 				map[string]attr.Value{
-					"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)},
+					"region":            data.Region,
 					"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)},
 				},
 			)

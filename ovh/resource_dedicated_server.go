@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
+	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
@@ -175,6 +176,10 @@ func (r *dedicatedServerResource) Read(ctx context.Context, req resource.ReadReq
 
 	endpoint := "/dedicated/server/" + url.PathEscape(data.ServiceName.ValueString())
 	if err := r.config.OVHClient.Get(endpoint, &responseData); err != nil {
+		if helpers.IsNotFound(err) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError(
 			fmt.Sprintf("Error calling Get %s", endpoint),
 			err.Error(),
@@ -520,7 +525,11 @@ func (r *dedicatedServerResource) updateDedicatedServerResource(ctx context.Cont
 	if (stateData != nil && stateData.DisplayName.ValueString() != planData.DisplayName.ValueString()) ||
 		(stateData == nil && planData.DisplayName.ValueString() != "") {
 		newDisplayName := planData.DisplayName.ValueString()
-		if err := serviceUpdateDisplayName(ctx, r.config, "dedicated/server", serviceName, newDisplayName); err != nil {
+		err := serviceUpdateDisplayName(ctx, r.config, "dedicated/server", serviceName, newDisplayName)
+		switch {
+		case errors.Is(err, errDisplayNameNotPropagated):
+			diags.AddWarning("display name not yet propagated", err.Error())
+		case err != nil:
 			diags.AddError("failed to update display name", err.Error())
 			return
 		}

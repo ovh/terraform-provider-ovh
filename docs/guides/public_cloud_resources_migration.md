@@ -19,6 +19,9 @@ The legacy resources keep working but are deprecated: `terraform plan` prints a 
 | `ovh_cloud_project_file_storage_share` | `ovh_cloud_storage_file_share` |
 | `ovh_cloud_project_file_storage_share_network` | `ovh_cloud_storage_file_share_network` |
 | `ovh_cloud_project_storage` | `ovh_cloud_storage_object_bucket` |
+| `ovh_cloud_project_storage_object_bucket_lifecycle_configuration` | `ovh_cloud_storage_object_bucket_lifecycle` |
+| `ovh_cloud_project_storage` (`replication` block) | `ovh_cloud_storage_object_bucket_replication` |
+| `ovh_cloud_project_storage_replication_job` | `ovh_cloud_storage_object_bucket_replication_job` |
 | `ovh_cloud_project_network_private` | `ovh_cloud_network_private_vrack` (one per region) |
 | `ovh_cloud_project_network_private_subnet`, `ovh_cloud_project_network_private_subnet_v2` | `ovh_cloud_network_private_vrack_subnet` |
 | `ovh_cloud_project_region_network` | `ovh_cloud_network_private_vrack` + `ovh_cloud_network_private_vrack_subnet` |
@@ -183,7 +186,7 @@ Steps 1 and 5 do not change, except that there are no `import` and `removed` blo
 | `billing_period` | removed; the new resource bills hourly |
 | `flavor { flavor_id }` | `flavor_id`; a change resizes in place |
 | `boot_from { image_id }` | `image_id`; a change rebuilds the instance and wipes its root disk |
-| `boot_from { volume_id }` | `volume_ids = ["<volume ID>"]` with no `image_id`; the first bootable volume is the root disk |
+| `boot_from { volume_id }` | `volumes = [{ id = "<volume ID>", role = "BOOT" }]` with no `image_id` |
 | `ssh_key { name }` | `ssh_key_name` |
 | `ssh_key_create { name, public_key }` | an `ovh_cloud_ssh_key` resource referenced through `ssh_key_name` |
 | `user_data` (plain text) | `user_data = base64encode(...)`, sensitive and write-only |
@@ -201,7 +204,7 @@ Steps 1 and 5 do not change, except that there are no `import` and `removed` blo
 | `flavor_name` | `current_state.flavor.name` |
 | `status` | `current_state.power_state` (OpenStack) and `resource_status` (API) |
 
-New arguments with no legacy counterpart: `power_state` (`ACTIVE`, `SHUTOFF`, `SHELVED`), `security_group_ids`, `shares`, `volume_ids` for data volumes.
+New arguments with no legacy counterpart: `power_state` (`ACTIVE`, `SHUTOFF`, `SHELVED`), `security_group_ids`, `shares`, `volumes` for data volumes.
 
 ~> **`user_data` after an import.** The import does not read the existing cloud-init script, so the imported state has no `user_data`. If the new block sets `user_data`, the first `terraform apply` reinstalls the instance and wipes its root disk. Leave `user_data` out of the block until the migration is done, or set it only when a reinstall is acceptable.
 
@@ -304,7 +307,7 @@ resource "ovh_cloud_instance_snapshot" "snap" {
 | `type = "classic-multiattach"` | `volume_type = "CLASSIC"`; in a 3-AZ region the API picks the multi-attach variant itself |
 | `encryption { encrypted, kms { domain_id, service_key_id } }` | `encryption = { enabled, kms = { domain_id, service_key_id } }` |
 | `image_id`, `snapshot_id` | `create_from = { image_id }`, `create_from = { snapshot_id }`; `create_from = { backup_id }` restores a backup |
-| attachment to an instance | the `volume_ids` list of `ovh_cloud_instance` |
+| attachment to an instance | the `volumes` list of `ovh_cloud_instance` |
 | `region_name` (computed) | `current_state.location.region` |
 
 ```terraform
@@ -325,7 +328,7 @@ resource "ovh_cloud_storage_block_volume" "data" {
 }
 ```
 
-~> A volume attached to an instance stays attached through the migration. To manage the attachment, add the volume to the instance's `volume_ids` in the same change; the plan must show no update on the instance, since the volume is already attached.
+~> A volume attached to an instance stays attached through the migration. To manage the attachment, add the volume to the instance's `volumes` in the same change; the plan must show no update on the instance, since the volume is already attached.
 
 ## Block storage backups
 
@@ -338,7 +341,7 @@ resource "ovh_cloud_storage_block_volume" "data" {
 | `name` | unchanged, **required** now; `description` is new |
 | `creation_date` | `created_at` |
 | `size`, `region` | `current_state.size`, `current_state.location.region` |
-| `status` | `resource_status` |
+| `status` | `current_state.status` (OpenStack) and `resource_status` (API) |
 
 ```terraform
 resource "ovh_cloud_project_volume_backup" "data" {
@@ -385,7 +388,8 @@ Share:
 | `snapshot_id` | `create_from = { snapshot_id }` |
 | `availability_zone` | unchanged |
 | `size` in GB | unchanged, resizes in place |
-| `is_public`, `status` | removed; see `resource_status` |
+| `status` | `current_state.status` (Manila, upper case: `available` becomes `AVAILABLE`) and `resource_status` (API) |
+| `is_public` | removed |
 | (export path) | `current_state.export_locations[*].path` |
 
 ```terraform
@@ -431,8 +435,10 @@ Access rules and snapshots have their own resources, `ovh_cloud_storage_file_sha
 | `owner_id` (number) | `owner_user_id` (string) |
 | `encryption { sse_algorithm }` | `encryption = { algorithm }`, `"AES256"` or `"PLAINTEXT"` |
 | `versioning { status = "enabled" }` | `versioning = { status = "ENABLED" }` |
-| `object_lock { status = "enabled", rule { mode = "governance", period = "P30D" } }` | `object_lock = { mode = "GOVERNANCE", retention_days = 30 }`; the block's presence replaces `status` |
-| `replication { rules [...] }` | not supported |
+| `object_lock { status = "enabled" }` | `object_lock = {}`; `status` defaults to `"ENABLED"` |
+| `object_lock { status = "enabled", rule { mode = "governance", period = "P30D" } }` | `object_lock = { mode = "GOVERNANCE", retention_days = 30 }` |
+| `object_lock { status = "enabled", rule { mode = "governance", period = "P1Y" } }` | `object_lock = { mode = "GOVERNANCE", retention_years = 1 }`; set `retention_days` or `retention_years`, never both |
+| `replication { rules [...] }` | moved to its own resource, `ovh_cloud_storage_object_bucket_replication`, see [Bucket replication rules](#bucket-replication-rules) |
 | `hide_objects`, `limit`, `marker`, `prefix`, `objects[*]` | removed; the resource no longer lists objects |
 | `virtual_host`, `objects_count`, `objects_size` | `current_state.{virtual_host, objects_count, objects_size}` |
 
@@ -456,9 +462,175 @@ resource "ovh_cloud_storage_object_bucket" "assets" {
 }
 ```
 
-~> **Object lock recreates the bucket.** Adding, changing or removing the `object_lock` block on the new resource replaces the bucket. Translate the legacy block exactly, including the retention period converted to days, and check that the plan after import shows no change before applying.
+~> **Changing the object lock status recreates the bucket.** Changing `object_lock.status` on the new resource replaces the bucket, and an absent block counts as `status = "DISABLED"`; `mode`, `retention_days` and `retention_years` are updated in place. Translate the legacy block exactly, a `P<n>D` period to `retention_days = <n>` and a `P<n>Y` period to `retention_years = <n>`, and check that the plan after import shows no change before applying.
 
-~> Lifecycle configurations (`ovh_cloud_project_storage_object_bucket_lifecycle_configuration`) and replication jobs keep their legacy resources. They reference the bucket by name, so they keep working after the bucket itself is migrated.
+~> Lifecycle configurations, replication rules and replication jobs have their own resources, see [Bucket lifecycle configurations](#bucket-lifecycle-configurations), [Bucket replication rules](#bucket-replication-rules) and [Bucket replication jobs](#bucket-replication-jobs).
+
+### Bucket lifecycle configurations
+
+`ovh_cloud_project_storage_object_bucket_lifecycle_configuration` → `ovh_cloud_storage_object_bucket_lifecycle`. Import ID: `<service_name>/<bucket_id>`.
+
+| Legacy | New |
+|---|---|
+| `region_name`, `container_name` | `bucket_id`, in the `<REGION>_<name>` form, for example `ovh_cloud_storage_object_bucket.assets.id` |
+| `id` = `service_name/region_name/container_name` | `id` = the bucket ID |
+| `rules[*].id`, optional, generated by the server when omitted | `rules[*].id`, **required** |
+| `rules[*].status = "enabled"` | `rules[*].status = "ENABLED"`; `"disabled"` becomes `"DISABLED"` |
+| `rules[*].noncurrent_version_expiration.noncurrent_days`, optional | **required** |
+| `rules[*].noncurrent_version_transitions[*].noncurrent_days` and `storage_class`, optional | both **required** |
+| `rules[*].filter`, `expiration`, `transitions`, `abort_incomplete_multipart_upload` | unchanged |
+
+```terraform
+resource "ovh_cloud_project_storage_object_bucket_lifecycle_configuration" "assets" {
+  service_name   = "<public cloud project ID>"
+  region_name    = "GRA"
+  container_name = "app-assets"
+
+  rules = [
+    {
+      id     = "expire-tmp"
+      status = "enabled"
+      filter = {
+        prefix = "tmp/"
+      }
+      expiration = {
+        days = 7
+      }
+    },
+    {
+      id     = "clean-noncurrent-versions"
+      status = "enabled"
+      noncurrent_version_expiration = {
+        noncurrent_days = 30
+      }
+    }
+  ]
+}
+
+resource "ovh_cloud_storage_object_bucket_lifecycle" "assets" {
+  service_name = "<public cloud project ID>"
+  bucket_id    = ovh_cloud_storage_object_bucket.assets.id
+
+  rules = [
+    {
+      id     = "expire-tmp"
+      status = "ENABLED"
+      filter = {
+        prefix = "tmp/"
+      }
+      expiration = {
+        days = 7
+      }
+    },
+    {
+      id     = "clean-noncurrent-versions"
+      status = "ENABLED"
+      noncurrent_version_expiration = {
+        noncurrent_days = 30
+      }
+    }
+  ]
+}
+```
+
+~> **Rules without an `id`.** A legacy rule declared without `id` received one generated by the server. Read it from `terraform state show ovh_cloud_project_storage_object_bucket_lifecycle_configuration.<name>` and set it on the new block, otherwise the plan after import shows an in-place update that rewrites the rule under another ID.
+
+~> Destroying `ovh_cloud_storage_object_bucket_lifecycle` removes every lifecycle rule of the bucket, including rules it does not declare. Each bucket must have a single lifecycle resource.
+
+### Bucket replication rules
+
+The `replication` block of `ovh_cloud_project_storage` → `ovh_cloud_storage_object_bucket_replication`. Import ID: `<service_name>/<bucket_id>`.
+
+`ovh_cloud_storage_object_bucket` has no `replication` argument: the rules move to their own resource, imported in the same step as the bucket.
+
+| Legacy | New |
+|---|---|
+| `replication = { rules = [...] }` on the bucket | `rules = [...]` on the new resource, with `bucket_id` in the `<REGION>_<name>` form, for example `ovh_cloud_storage_object_bucket.assets.id` |
+| `rules[*].id`, `priority` and `delete_marker_replication`, optional | **required** |
+| `rules[*].status = "enabled"`, `delete_marker_replication = "enabled"` | `"ENABLED"`; `"disabled"` becomes `"DISABLED"` |
+| `rules[*].destination.remove_on_main_bucket_deletion` | removed |
+| `rules[*].destination.name`, `region`, `storage_class`, `rules[*].filter` | unchanged |
+
+```terraform
+resource "ovh_cloud_project_storage" "assets" {
+  service_name = "<public cloud project ID>"
+  region_name  = "GRA"
+  name         = "app-assets"
+  versioning = {
+    status = "enabled"
+  }
+  replication = {
+    rules = [
+      {
+        id                        = "replicate-all"
+        priority                  = 1
+        status                    = "enabled"
+        delete_marker_replication = "disabled"
+        destination = {
+          name   = "app-assets-replica"
+          region = "SBG"
+        }
+      }
+    ]
+  }
+}
+
+resource "ovh_cloud_storage_object_bucket" "assets" {
+  service_name = "<public cloud project ID>"
+  region       = "GRA"
+  name         = "app-assets"
+  versioning = {
+    status = "ENABLED"
+  }
+}
+
+resource "ovh_cloud_storage_object_bucket_replication" "assets" {
+  service_name = "<public cloud project ID>"
+  bucket_id    = ovh_cloud_storage_object_bucket.assets.id
+
+  rules = [
+    {
+      id                        = "replicate-all"
+      priority                  = 1
+      status                    = "ENABLED"
+      delete_marker_replication = "DISABLED"
+      destination = {
+        name   = "app-assets-replica"
+        region = "SBG"
+      }
+    }
+  ]
+}
+```
+
+~> **Rules without `id`, `priority` or `delete_marker_replication`.** The legacy resource let the server fill them in. Read the values from `terraform state show ovh_cloud_project_storage.<name>` and set them on the new block, otherwise the plan after import shows an in-place update that rewrites the rules.
+
+~> Destroying `ovh_cloud_storage_object_bucket_replication` removes every replication rule of the bucket, including rules it does not declare. Each bucket must have a single replication resource.
+
+### Bucket replication jobs
+
+`ovh_cloud_project_storage_replication_job` → `ovh_cloud_storage_object_bucket_replication_job`. Import ID: `<service_name>/<bucket_id>/<job_id>`.
+
+| Legacy | New |
+|---|---|
+| `region_name`, `container_name` | `bucket_id`, in the `<REGION>_<name>` form, for example `ovh_cloud_storage_object_bucket.assets.id` |
+| `id` | unchanged, the job ID |
+| no progress, the legacy resource never reads the job back | `status`, `total`, `completed`, `failed`, `stuck` and `created_at`, refreshed on every plan |
+
+```terraform
+resource "ovh_cloud_project_storage_replication_job" "catch_up" {
+  service_name   = "<public cloud project ID>"
+  region_name    = "GRA"
+  container_name = "app-assets"
+}
+
+resource "ovh_cloud_storage_object_bucket_replication_job" "catch_up" {
+  service_name = "<public cloud project ID>"
+  bucket_id    = ovh_cloud_storage_object_bucket_replication.assets.bucket_id
+}
+```
+
+!> **A new job block without an `import` block starts a new job**, which replicates every object of the bucket again. Import the legacy job with its ID, read from `terraform state show ovh_cloud_project_storage_replication_job.<name>` or the `ovh_cloud_storage_object_bucket_replication_jobs` data source. If the API no longer returns it, the import fails: drop the legacy block with a `removed` block only, and declare the new resource when you want to run a new job.
 
 ## Private networks
 
@@ -535,7 +707,7 @@ removed {
 | `no_gateway` | `enable_gateway_ip` | no equivalent; `gateway_ip` is computed when omitted |
 | (none) | `gateway_ip`, `dns_nameservers` | unchanged |
 | (none) | `name` | `name`, **required** |
-| (none) | `host_route` | read-only under `current_state.host_routes` |
+| (none) | `host_route` | `host_routes = [{ destination, next_hop }]`, optional; updated in place |
 | (none) | `use_default_public_dns_resolver` | removed |
 | `ip_pools[*]` | (none) | `allocation_pools` |
 
@@ -579,7 +751,8 @@ resource "ovh_cloud_network_private_vrack_subnet" "subnet" {
 | `subnet.enable_dhcp` | `dhcp_enabled` |
 | `subnet.dns_name_servers` | `dns_nameservers` |
 | `subnet.name` | `name`, **required** |
-| `subnet.ip_version`, `subnet.enable_gateway_ip`, `subnet.use_default_public_dnsresolver`, `subnet.host_routes` | removed |
+| `subnet.host_routes` | `host_routes` on the subnet, same shape |
+| `subnet.ip_version`, `subnet.enable_gateway_ip`, `subnet.use_default_public_dnsresolver` | removed |
 
 ```terraform
 resource "ovh_cloud_project_region_network" "lz" {
@@ -934,10 +1107,12 @@ Moving the IP to another instance means removing the entry from one instance and
 | `ovh_cloud_project_network_private`, `_privates`, `_private_subnets` | `ovh_cloud_network_private_vrack`, `_vracks`, `_vrack_subnet`, `_vrack_subnets` | regional: `id` is the OpenStack UUID, `regions_openstack_ids` is gone; `ip_pools` becomes `allocation_pools` |
 | `ovh_cloud_project_region`, `_regions` | `ovh_cloud_region`, `_regions` | `names` becomes `regions[*].name`; `status` is `ENABLED`, `DISABLED` or `MAINTENANCE`; `type` and `has_services_up` are gone |
 | `ovh_cloud_project_ssh_key`, `_ssh_keys` | `ovh_cloud_ssh_key`, `_ssh_keys` | lookup by `name`; `finger_print` and `regions` are gone |
-| `ovh_cloud_project_storage`, `_storages` | `ovh_cloud_storage_object_bucket`, `_buckets` | lookup by `id` (`<REGION>_<name>` on multi-region deployments); objects are no longer listed |
+| `ovh_cloud_project_storage`, `_storages` | `ovh_cloud_storage_object_bucket`, `_buckets` | lookup by `id` (`<REGION>_<name>` on multi-region deployments); objects are no longer listed, use `ovh_cloud_storage_object_bucket_objects`; `replication` is no longer read, use `ovh_cloud_storage_object_bucket_replication` |
+| `ovh_cloud_project_storage_object`, `_objects` | `ovh_cloud_storage_object_bucket_object`, `_objects` | `region_name` and `name` become `bucket_id`; `last_modified` becomes `last_modified_at`; `limit`, `key_marker` and `version_id_marker` are gone, every page is read; `objects` is a list, not a set; `delimiter` is new |
+| `ovh_cloud_project_storage_object_bucket_lifecycle_configuration` | `ovh_cloud_storage_object_bucket_lifecycle` | `region_name` and `container_name` become `bucket_id`; `id` is the bucket ID; `status` values are `ENABLED` and `DISABLED`; a bucket without lifecycle configuration returns an empty `rules` list instead of an error |
 | `ovh_cloud_project_volume`, `_volumes` | `ovh_cloud_storage_block_volume`, `_volumes` | lookup by `id`, no `region_name`; `attached_instances[*].id` is new |
 
-New data sources with no legacy counterpart: `ovh_cloud_public_ips` (every public IP of the project with its type), `ovh_cloud_ext_net_ip` and `_ips` (Ext-Net IPs), `ovh_cloud_additional_ip` and `_ips` (additional IPs), `ovh_cloud_quota`, `ovh_cloud_storage_swift_container`, `_containers` and `_container_objects` (Swift containers and their objects).
+New data sources with no legacy counterpart: `ovh_cloud_public_ips` (every public IP of the project with its type), `ovh_cloud_ext_net_ip` and `_ips` (Ext-Net IPs), `ovh_cloud_additional_ip` and `_ips` (additional IPs), `ovh_cloud_quota`, `ovh_cloud_storage_swift_container`, `_containers` and `_container_objects` (Swift containers and their objects), `ovh_cloud_storage_object_bucket_replication_job` and `_jobs` (batch replication jobs and their progress), `ovh_cloud_storage_object_bucket_replication_destinations` (the buckets that can receive the objects replicated from a bucket), `ovh_cloud_storage_object_bucket_multipart_uploads` (the incomplete multipart uploads of a bucket).
 
 Before, a flavor lookup by name:
 
@@ -978,4 +1153,4 @@ resource "ovh_cloud_instance" "app" {
 - `terraform plan` shows no changes once the `import` and `removed` blocks are applied and deleted.
 - No `ovh_cloud_project_*` block remains for a resource that has a new equivalent, and no deprecation warning is printed.
 - Every reference to a legacy resource (`.id`, `.regions_attributes`, `.addresses`...) points to the new resource and, where needed, to `current_state`.
-- Legacy resources without an equivalent (bucket lifecycle configurations, replication jobs, load balancer log subscriptions) still reference the migrated objects by the same IDs.
+- Legacy resources without an equivalent (load balancer log subscriptions) still reference the migrated objects by the same IDs.

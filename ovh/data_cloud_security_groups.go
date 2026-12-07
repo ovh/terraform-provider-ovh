@@ -58,6 +58,7 @@ func SecurityGroupListItemAttrTypes() map[string]attr.Type {
 		"id":          ovhtypes.TfStringType{},
 		"name":        ovhtypes.TfStringType{},
 		"description": ovhtypes.TfStringType{},
+		"region":      ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: securityGroupLocationAttrTypes(),
 		},
@@ -80,8 +81,9 @@ func (d *cloudSecurityGroupsDataSource) Schema(ctx context.Context, req datasour
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"security_groups": schema.ListNestedAttribute{
 				Computed:    true,
@@ -103,9 +105,15 @@ func (d *cloudSecurityGroupsDataSource) Schema(ctx context.Context, req datasour
 							Computed:    true,
 							Description: "Description of the security group",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the security group",
+							Description: "Region of the security group",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the security group",
+							DeprecationMessage: "Use region.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -196,6 +204,11 @@ func (d *cloudSecurityGroupsDataSource) Read(ctx context.Context, req datasource
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/securityGroup"
 
 	var responseData []CloudSecurityGroupAPIResponse
@@ -223,6 +236,7 @@ func (d *cloudSecurityGroupsDataSource) Read(ctx context.Context, req datasource
 func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecurityGroupAPIResponse) basetypes.ObjectValue {
 	nameVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	locationVal := types.ObjectNull(securityGroupLocationAttrTypes())
 	ruleVal := types.ListNull(types.ObjectType{AttrTypes: SecurityGroupRuleAttrTypes()})
 
@@ -234,10 +248,11 @@ func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecuri
 		}
 
 		if response.TargetSpec.Location != nil {
+			regionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)}
 			locationVal, _ = types.ObjectValue(
 				securityGroupLocationAttrTypes(),
 				map[string]attr.Value{
-					"region": ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)},
+					"region": regionVal,
 				},
 			)
 		}
@@ -258,6 +273,7 @@ func buildSecurityGroupListItemObject(ctx context.Context, response *CloudSecuri
 			"id":              ovhtypes.TfStringValue{StringValue: types.StringValue(response.Id)},
 			"name":            nameVal,
 			"description":     descVal,
+			"region":          regionVal,
 			"location":        locationVal,
 			"rule":            ruleVal,
 			"checksum":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},

@@ -103,6 +103,8 @@ func instanceImageDataSourceAttributes() map[string]schema.Attribute {
 			Description:         "Timestamp of the last modification of the image on the backend, in RFC 3339 format.",
 			MarkdownDescription: "Timestamp of the last modification of the image on the backend, in RFC 3339 format.",
 		},
+		"region":            instanceCatalogStringDataSourceAttribute(instanceCatalogLocationRegionDescription),
+		"availability_zone": instanceCatalogStringDataSourceAttribute(instanceCatalogLocationAZDescription),
 		"location": instanceCatalogLocationDataSourceAttribute(
 			"Region (and, where applicable, availability zone) where this image is offered. The image catalog is per-region: an image returned for one region is not guaranteed to exist in another.",
 		),
@@ -113,9 +115,10 @@ func (d *cloudInstanceImageDataSource) Schema(ctx context.Context, req datasourc
 	attrs := instanceImageDataSourceAttributes()
 	attrs["service_name"] = schema.StringAttribute{
 		CustomType:          ovhtypes.TfStringType{},
-		Required:            true,
-		Description:         "Service name of the resource representing the id of the cloud project",
-		MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+		Optional:            true,
+		Computed:            true,
+		Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+		MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 	}
 	attrs["id"] = schema.StringAttribute{
 		CustomType:          ovhtypes.TfStringType{},
@@ -134,6 +137,11 @@ func (d *cloudInstanceImageDataSource) Schema(ctx context.Context, req datasourc
 func (d *cloudInstanceImageDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data CloudInstanceImageModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

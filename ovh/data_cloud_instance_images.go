@@ -57,9 +57,10 @@ func (d *cloudInstanceImagesDataSource) Schema(ctx context.Context, req datasour
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
-				Required:            true,
-				Description:         "Service name of the resource representing the id of the cloud project",
-				MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+				MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -86,6 +87,11 @@ func (d *cloudInstanceImagesDataSource) Read(ctx context.Context, req datasource
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/reference/instance/image"
 	if !data.Region.IsNull() && data.Region.ValueString() != "" {
 		endpoint += "?region=" + url.QueryEscape(data.Region.ValueString())
@@ -103,17 +109,19 @@ func (d *cloudInstanceImagesDataSource) Read(ctx context.Context, req datasource
 		var m CloudInstanceImageModel
 		m.MergeWith(ctx, &responseData[i])
 		obj, diags := types.ObjectValue(instanceImageItemAttrTypes(), map[string]attr.Value{
-			"id":         m.Id,
-			"name":       m.Name,
-			"status":     m.Status,
-			"visibility": m.Visibility,
-			"os_type":    m.OsType,
-			"min_disk":   m.MinDisk,
-			"min_ram":    m.MinRam,
-			"size":       m.Size,
-			"created_at": m.CreatedAt,
-			"updated_at": m.UpdatedAt,
-			"location":   m.Location,
+			"id":                m.Id,
+			"name":              m.Name,
+			"status":            m.Status,
+			"visibility":        m.Visibility,
+			"os_type":           m.OsType,
+			"min_disk":          m.MinDisk,
+			"min_ram":           m.MinRam,
+			"size":              m.Size,
+			"created_at":        m.CreatedAt,
+			"updated_at":        m.UpdatedAt,
+			"region":            m.Region,
+			"availability_zone": m.AvailabilityZone,
+			"location":          m.Location,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

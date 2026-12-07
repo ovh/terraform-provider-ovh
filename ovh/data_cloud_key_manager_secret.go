@@ -63,6 +63,28 @@ func keyManagerLocationDataSourceSchema() schema.SingleNestedAttribute {
 	}
 }
 
+func keyManagerDeprecatedLocationDataSourceSchema() schema.SingleNestedAttribute {
+	location := keyManagerLocationDataSourceSchema()
+	location.DeprecationMessage = "Use region and availability_zone."
+	return location
+}
+
+func keyManagerRegionDataSourceSchema() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:  ovhtypes.TfStringType{},
+		Computed:    true,
+		Description: "Region",
+	}
+}
+
+func keyManagerAvailabilityZoneDataSourceSchema() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:  ovhtypes.TfStringType{},
+		Computed:    true,
+		Description: "Availability zone",
+	}
+}
+
 // keyManagerSecretDataSourceCurrentStateSchema returns the schema for the
 // computed current_state nested object, reused by the singular and plural
 // secret data sources.
@@ -121,8 +143,9 @@ func (d *cloudKeyManagerSecretDataSource) Schema(ctx context.Context, req dataso
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"secret_id": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
@@ -156,7 +179,9 @@ func (d *cloudKeyManagerSecretDataSource) Schema(ctx context.Context, req dataso
 				Computed:    true,
 				Description: "Secret readiness status",
 			},
-			"location": keyManagerLocationDataSourceSchema(),
+			"region":            keyManagerRegionDataSourceSchema(),
+			"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
+			"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 			"name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
@@ -181,6 +206,11 @@ func (d *cloudKeyManagerSecretDataSource) Read(ctx context.Context, req datasour
 	var data CloudKeyManagerSecretDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

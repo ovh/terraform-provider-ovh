@@ -23,7 +23,7 @@ output "floating_ip_status" {
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) IP address of the floating IP.
 
 ## Attributes Reference
@@ -31,7 +31,9 @@ The following arguments are supported:
 The following attributes are exported:
 
 * `description` - Description of the floating IP.
-* `location` - Location of the floating IP:
+* `region` - Region of the floating IP.
+* `availability_zone` - Availability zone of the floating IP. Not set when the floating IP has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the floating IP:
   * `region` - Region.
   * `availability_zone` - Availability zone.
 * `checksum` - Computed hash representing the current target specification value.

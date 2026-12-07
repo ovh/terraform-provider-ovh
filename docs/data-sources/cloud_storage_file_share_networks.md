@@ -25,7 +25,7 @@ data "ovh_cloud_storage_file_share_networks" "networks" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `region` - (Optional) If set, only share networks located in this region are returned.
 
 ## Attributes Reference
@@ -36,7 +36,9 @@ data "ovh_cloud_storage_file_share_networks" "networks" {
   * `description` - Share network description.
   * `network_id` - ID of the private network.
   * `subnet_id` - ID of the subnet.
-  * `location` - Location of the share network:
+  * `region` - Region where the share network resides.
+  * `availability_zone` - Availability zone of the share network. Not set when the share network has none.
+  * `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the share network:
     * `region` - Region where the share network resides.
     * `availability_zone` - Availability zone where the share network resides.
   * `checksum` - Computed hash representing the current target specification value.

@@ -17,14 +17,16 @@ data "ovh_cloud_storage_block_volume_snapshot" "snapshot" {
 
 ## Argument Reference
 
-* `service_name` - (Required) The id of the public cloud project.
+* `service_name` - (Optional) The id of the public cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) The ID of the snapshot.
 
 ## Attributes Reference
 
 * `name` - Snapshot name.
 * `description` - Snapshot description.
-* `location` - Location of the snapshot:
+* `region` - Region of the snapshot.
+* `availability_zone` - Availability zone of the snapshot. Not set when the snapshot has none.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Location of the snapshot:
   * `region` - Region.
   * `availability_zone` - Availability zone. Empty in 1AZ regions.
 * `volume_id` - ID of the snapshotted volume.

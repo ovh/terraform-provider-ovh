@@ -54,9 +54,11 @@ func (d *cloudGatewaysDataSource) Configure(_ context.Context, req datasource.Co
 // element of the plural data source list.
 func GatewayListItemAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":          ovhtypes.TfStringType{},
-		"name":        ovhtypes.TfStringType{},
-		"description": ovhtypes.TfStringType{},
+		"id":                ovhtypes.TfStringType{},
+		"name":              ovhtypes.TfStringType{},
+		"description":       ovhtypes.TfStringType{},
+		"region":            ovhtypes.TfStringType{},
+		"availability_zone": ovhtypes.TfStringType{},
 		"location": types.ObjectType{
 			AttrTypes: gatewayLocationAttrTypes(),
 		},
@@ -79,8 +81,9 @@ func (d *cloudGatewaysDataSource) Schema(ctx context.Context, req datasource.Sch
 		Attributes: map[string]schema.Attribute{
 			"service_name": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
-				Required:    true,
-				Description: "Service name of the resource representing the id of the cloud project",
+				Optional:    true,
+				Computed:    true,
+				Description: "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
 			},
 			"gateways": schema.ListNestedAttribute{
 				Computed:    true,
@@ -102,9 +105,20 @@ func (d *cloudGatewaysDataSource) Schema(ctx context.Context, req datasource.Sch
 							Computed:    true,
 							Description: "Gateway description",
 						},
-						"location": schema.SingleNestedAttribute{
+						"region": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
-							Description: "Location of the gateway",
+							Description: "Region of the gateway",
+						},
+						"availability_zone": schema.StringAttribute{
+							CustomType:  ovhtypes.TfStringType{},
+							Computed:    true,
+							Description: "Availability zone of the gateway",
+						},
+						"location": schema.SingleNestedAttribute{
+							Computed:           true,
+							Description:        "Location of the gateway",
+							DeprecationMessage: "Use region and availability_zone.",
 							Attributes: map[string]schema.Attribute{
 								"region": schema.StringAttribute{
 									CustomType:  ovhtypes.TfStringType{},
@@ -238,6 +252,11 @@ func (d *cloudGatewaysDataSource) Read(ctx context.Context, req datasource.ReadR
 		return
 	}
 
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/gateway"
 
 	var responseData []CloudGatewayAPIResponse
@@ -265,6 +284,8 @@ func (d *cloudGatewaysDataSource) Read(ctx context.Context, req datasource.ReadR
 func buildGatewayListItemObject(ctx context.Context, response *CloudGatewayAPIResponse) basetypes.ObjectValue {
 	nameVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	descVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	regionVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
+	azVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
 	locationVal := types.ObjectNull(gatewayLocationAttrTypes())
 	externalGatewayVal := types.ObjectNull(ExternalGatewayAttrTypes())
 
@@ -273,10 +294,14 @@ func buildGatewayListItemObject(ctx context.Context, response *CloudGatewayAPIRe
 		descVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Description)}
 
 		if response.TargetSpec.Location != nil {
+			regionVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)}
+			if response.TargetSpec.Location.AvailabilityZone != "" {
+				azVal = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.AvailabilityZone)}
+			}
 			locationVal, _ = types.ObjectValue(
 				gatewayLocationAttrTypes(),
 				map[string]attr.Value{
-					"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)},
+					"region":            regionVal,
 					"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.AvailabilityZone)},
 				},
 			)
@@ -307,16 +332,18 @@ func buildGatewayListItemObject(ctx context.Context, response *CloudGatewayAPIRe
 	obj, _ := types.ObjectValue(
 		GatewayListItemAttrTypes(),
 		map[string]attr.Value{
-			"id":               ovhtypes.TfStringValue{StringValue: types.StringValue(response.Id)},
-			"name":             nameVal,
-			"description":      descVal,
-			"location":         locationVal,
-			"external_gateway": externalGatewayVal,
-			"checksum":         ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
-			"created_at":       ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
-			"updated_at":       ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
-			"resource_status":  ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
-			"current_state":    currentStateVal,
+			"id":                ovhtypes.TfStringValue{StringValue: types.StringValue(response.Id)},
+			"name":              nameVal,
+			"description":       descVal,
+			"region":            regionVal,
+			"availability_zone": azVal,
+			"location":          locationVal,
+			"external_gateway":  externalGatewayVal,
+			"checksum":          ovhtypes.TfStringValue{StringValue: types.StringValue(response.Checksum)},
+			"created_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)},
+			"updated_at":        ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)},
+			"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(response.ResourceStatus)},
+			"current_state":     currentStateVal,
 		},
 	)
 

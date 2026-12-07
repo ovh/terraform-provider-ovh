@@ -77,9 +77,20 @@ func fileShareDataSourceAttributes() map[string]schema.Attribute {
 			Computed:    true,
 			Description: "File share type",
 		},
-		"location": schema.SingleNestedAttribute{
+		"region": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
 			Computed:    true,
-			Description: "Location of the file share",
+			Description: "Region where the file share resides",
+		},
+		"availability_zone": schema.StringAttribute{
+			CustomType:  ovhtypes.TfStringType{},
+			Computed:    true,
+			Description: "Availability zone where the file share resides",
+		},
+		"location": schema.SingleNestedAttribute{
+			Computed:           true,
+			Description:        "Location of the file share",
+			DeprecationMessage: "Use region and availability_zone.",
 			Attributes: map[string]schema.Attribute{
 				"region": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
@@ -162,6 +173,11 @@ func fileShareDataSourceAttributes() map[string]schema.Attribute {
 					Computed:    true,
 					Description: "Size of the file share in GB",
 				},
+				"status": schema.StringAttribute{
+					CustomType:  ovhtypes.TfStringType{},
+					Computed:    true,
+					Description: "File share status as reported by the infrastructure (AVAILABLE, CREATING, EXTENDING, ERROR, ...)",
+				},
 				"protocol": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
 					Computed:    true,
@@ -226,6 +242,24 @@ func fileShareDataSourceAttributes() map[string]schema.Attribute {
 						},
 					},
 				},
+				"attachments": schema.ListNestedAttribute{
+					Computed:    true,
+					Description: "Instances that declare the file share in their shares list",
+					NestedObject: schema.NestedAttributeObject{
+						Attributes: map[string]schema.Attribute{
+							"id": schema.StringAttribute{
+								CustomType:  ovhtypes.TfStringType{},
+								Computed:    true,
+								Description: "Instance ID",
+							},
+							"access_level": schema.StringAttribute{
+								CustomType:  ovhtypes.TfStringType{},
+								Computed:    true,
+								Description: "Access level the instance declares for the file share (READ_WRITE, READ_ONLY)",
+							},
+						},
+					},
+				},
 			},
 		},
 	}
@@ -235,9 +269,10 @@ func (d *cloudStorageFileShareDataSource) Schema(ctx context.Context, req dataso
 	attrs := map[string]schema.Attribute{
 		"service_name": schema.StringAttribute{
 			CustomType:          ovhtypes.TfStringType{},
-			Required:            true,
-			Description:         "Service name of the resource representing the id of the cloud project",
-			MarkdownDescription: "Service name of the resource representing the id of the cloud project",
+			Optional:            true,
+			Computed:            true,
+			Description:         "Service name of the resource representing the id of the cloud project. If omitted, the OVH_CLOUD_PROJECT_SERVICE environment variable is used.",
+			MarkdownDescription: "Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.",
 		},
 		"id": schema.StringAttribute{
 			CustomType:          ovhtypes.TfStringType{},
@@ -265,27 +300,34 @@ func (d *cloudStorageFileShareDataSource) Schema(ctx context.Context, req dataso
 // cloudStorageFileShareDataSourceModel is the Terraform state model for this data source.
 // It mirrors the resource read shape (flattened target spec + envelope + current_state).
 type cloudStorageFileShareDataSourceModel struct {
-	ServiceName    ovhtypes.TfStringValue `tfsdk:"service_name"`
-	Id             ovhtypes.TfStringValue `tfsdk:"id"`
-	Name           ovhtypes.TfStringValue `tfsdk:"name"`
-	Description    ovhtypes.TfStringValue `tfsdk:"description"`
-	Size           types.Int64            `tfsdk:"size"`
-	Protocol       ovhtypes.TfStringValue `tfsdk:"protocol"`
-	ShareType      ovhtypes.TfStringValue `tfsdk:"share_type"`
-	Location       types.Object           `tfsdk:"location"`
-	ShareNetworkId ovhtypes.TfStringValue `tfsdk:"share_network_id"`
-	Encryption     types.Object           `tfsdk:"encryption"`
-	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
-	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`
-	UpdatedAt      ovhtypes.TfStringValue `tfsdk:"updated_at"`
-	ResourceStatus ovhtypes.TfStringValue `tfsdk:"resource_status"`
-	CurrentState   types.Object           `tfsdk:"current_state"`
+	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
+	Id               ovhtypes.TfStringValue `tfsdk:"id"`
+	Name             ovhtypes.TfStringValue `tfsdk:"name"`
+	Description      ovhtypes.TfStringValue `tfsdk:"description"`
+	Size             types.Int64            `tfsdk:"size"`
+	Protocol         ovhtypes.TfStringValue `tfsdk:"protocol"`
+	ShareType        ovhtypes.TfStringValue `tfsdk:"share_type"`
+	Region           ovhtypes.TfStringValue `tfsdk:"region"`
+	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
+	Location         types.Object           `tfsdk:"location"`
+	ShareNetworkId   ovhtypes.TfStringValue `tfsdk:"share_network_id"`
+	Encryption       types.Object           `tfsdk:"encryption"`
+	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
+	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
+	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
+	ResourceStatus   ovhtypes.TfStringValue `tfsdk:"resource_status"`
+	CurrentState     types.Object           `tfsdk:"current_state"`
 }
 
 func (d *cloudStorageFileShareDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data cloudStorageFileShareDataSourceModel
 
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	data.ServiceName = cloudProjectServiceNameOrEnv(data.ServiceName, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -322,10 +364,14 @@ func mapFileShareToDataSourceModel(ctx context.Context, v *CloudStorageFileShare
 		data.Protocol = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Protocol)}
 		data.ShareType = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.ShareType)}
 		if v.TargetSpec.Location != nil {
+			data.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)}
+			if v.TargetSpec.Location.AvailabilityZone != "" {
+				data.AvailabilityZone = ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)}
+			}
 			data.Location, _ = types.ObjectValue(
 				fileShareLocationAttrTypes(),
 				map[string]attr.Value{
-					"region":            ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.Region)},
+					"region":            data.Region,
 					"availability_zone": ovhtypes.TfStringValue{StringValue: types.StringValue(v.TargetSpec.Location.AvailabilityZone)},
 				},
 			)

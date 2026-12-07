@@ -32,7 +32,7 @@ To look an image up by name instead of by id, use
 
 The following arguments are supported:
 
-* `service_name` - (Required) Service name of the resource representing the id of the cloud project.
+* `service_name` - (Optional) Service name of the resource representing the id of the cloud project. If omitted, the `OVH_CLOUD_PROJECT_SERVICE` environment variable is used.
 * `id` - (Required) The OpenStack/Glance image ID to look up. Stable within a region and used to reference the image when creating an instance.
 
 ## Attributes Reference
@@ -48,6 +48,8 @@ The following attributes are exported:
 * `size` - Size of the image on the backend, expressed in bytes.
 * `created_at` - Timestamp at which the image was created on the backend, in RFC 3339 format.
 * `updated_at` - Timestamp of the last modification of the image on the backend, in RFC 3339 format.
-* `location` - Region (and, where applicable, availability zone) where this image is offered. The image catalog is per-region: an image returned for one region is not guaranteed to exist in another:
+* `region` - Region code.
+* `availability_zone` - Availability zone within the region.
+* `location` - **Deprecated**: use `region` and `availability_zone` instead. Region (and, where applicable, availability zone) where this image is offered. The image catalog is per-region: an image returned for one region is not guaranteed to exist in another:
   * `region` - Region code.
   * `availability_zone` - Availability zone within the region.
