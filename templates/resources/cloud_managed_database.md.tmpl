@@ -33,15 +33,15 @@ The [`ovh_cloud_managed_analytics`](cloud_managed_analytics.md) resource creates
 * `nodes_count` - (Optional) Number of nodes. Set it on a plan of more than one node: without it, the API creates one node, which such a plan refuses. The range a plan accepts is in `specifications.nodes` of the availability endpoint.
 * `description` - (Optional) Description of the service.
 * `deletion_protected` - (Optional) Whether the service is protected from deletion. Set it to `false` and apply before destroying the service.
-* `prometheus_enabled` - (Optional) Whether the Prometheus endpoint is enabled.
+* `prometheus_enabled` - (Optional) Whether the Prometheus endpoint is enabled. Leave it unset when the [`ovh_cloud_managed_database_prometheus`](cloud_managed_database_prometheus.md) resource, or [`ovh_cloud_managed_database_mongodb_prometheus`](cloud_managed_database_mongodb_prometheus.md) for MongoDB, enables the endpoint, which also gives its credentials.
 * `backup` - (Optional) Backup configuration:
   * `regions` - (Optional) Regions where the backups are stored.
   * `time` - (Optional) Time of the daily backup, as `HH:MM` UTC.
 * `maintenance_window` - (Optional) Maintenance window:
   * `start_time_utc` - (Required) Start time of the maintenance window, as `HH:MM` UTC.
 * `network` - (Optional) Network configuration:
-  * `network_id` - (Optional) ID of the private network to attach the service to. **Changing this value recreates the resource.**
-  * `subnet_id` - (Optional) ID of the subnet to attach the service to. **Changing this value recreates the resource.**
+  * `network_id` - (Optional) ID of the private network to attach the service to. It can't change after the creation: the API can't move a service to another network, so the plan refuses a change rather than recreate the service, which would lose its data. To move the service, change its network outside of Terraform, such as with the API v1, then set the new IDs here.
+  * `subnet_id` - (Optional) ID of the subnet to attach the service to. It can't change after the creation, like `network_id`.
   * `authorized_ips` - (Optional) IP addresses allowed to connect to the service:
     * `rules` - (Required) Set of allowed CIDR blocks, each with a `cidr` (Required), with no bit set after its prefix length (`/32` for one address), and a `description` (Optional).
   * `public` - (Optional) Whether the service is published on a public address, with a public domain name and TLS. The authorized IPs apply to it too. Changing this value sends a `PATCH` request, which a `consumer_key` must allow.
