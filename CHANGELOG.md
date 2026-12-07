@@ -1,3 +1,9 @@
+## Unreleased
+
+💪 Improvements:
+
+* `r/ovh_cloud_loadbalancer`: `network.ip` is now updated in place instead of recreating the load balancer. Setting a floating IP attaches it, or swaps it with the one already attached, and removing it detaches it. Removing a private address pinned at creation keeps that address, and setting another address of the subnet fails at apply. A floating IP detached outside of Terraform now shows in the plan, and `network.ip` can no longer be an empty string
+
 ## 2.26.0 (November 24, 2026)
 
 🎉 Features:

@@ -57,6 +57,7 @@ func (r *cloudLoadbalancerResource) Configure(ctx context.Context, req resource.
 
 var loadbalancerMutableAttrs = MutableAttrs{
 	Strings: []string{"name", "description"},
+	Objects: []string{"network"},
 }
 
 func (r *cloudLoadbalancerResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -120,10 +121,10 @@ func (r *cloudLoadbalancerResource) Schema(ctx context.Context, req resource.Sch
 					"ip": schema.StringAttribute{
 						CustomType:          ovhtypes.TfStringType{},
 						Optional:            true,
-						Description:         "IP of the VIP. Inside the subnet CIDR it pins the fixed VIP address, outside it must be an existing floating IP to associate. Left empty, the address is picked automatically",
-						MarkdownDescription: "IP of the VIP. Inside the subnet CIDR it pins the fixed VIP address, outside it must be an existing floating IP to associate. Left empty, the address is picked automatically",
-						PlanModifiers: []planmodifier.String{
-							stringplanmodifier.RequiresReplace(),
+						Description:         "IP of the VIP. Inside the subnet CIDR it pins the fixed VIP address at creation, outside it must be an existing floating IP to associate. Left empty, the address is picked automatically. Changing it attaches, swaps or detaches the floating IP in place; the fixed VIP address cannot change",
+						MarkdownDescription: "IP of the VIP. Inside the subnet CIDR it pins the fixed VIP address at creation, outside it must be an existing floating IP to associate. Left empty, the address is picked automatically. Changing it attaches, swaps or detaches the floating IP in place; the fixed VIP address cannot change",
+						Validators: []validator.String{
+							stringvalidator.LengthAtLeast(1),
 						},
 					},
 				},
@@ -386,7 +387,7 @@ func (r *cloudLoadbalancerResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 
-	updatePayload := planData.ToUpdate(data.Checksum.ValueString())
+	updatePayload := planData.ToUpdate(data.Checksum.ValueString(), &data)
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/loadbalancer/" + url.PathEscape(data.Id.ValueString())
 

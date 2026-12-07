@@ -880,7 +880,7 @@ Load balancer:
 | `name` | unchanged, **required** now |
 | `description` | unchanged |
 | `network { private { network { id, subnet_id } } }` | `network = { id, subnet_id }` |
-| `network { private { floating_ip { id } } }` | `network = { id, subnet_id, ip = "<floating IP address>" }` |
+| `network { private { floating_ip { id } } }` | `network = { id, subnet_id, ip = "<floating IP address>" }`; changing `ip` attaches, swaps or detaches the floating IP without recreating the load balancer |
 | `network { private { floating_ip_create } }` | an `ovh_cloud_floating_ip` resource, its `id` is the address to put in `network.ip` |
 | `network { private { gateway, gateway_create } }` | an `ovh_cloud_gateway` resource |
 | `listeners [...]` | separate resources, see below |
