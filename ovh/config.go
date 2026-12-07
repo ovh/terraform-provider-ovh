@@ -62,8 +62,17 @@ var ovhConfPaths = []string{
 	"./ovh.conf",
 }
 
-// loadOvhConf loads the OVH INI configuration from the standard configuration file paths.
+// ovhConfFileEnv is the environment variable holding the path of the only
+// OVH configuration file to load, instead of the ones listed in ovhConfPaths.
+const ovhConfFileEnv = "OVH_CONFIG_FILE"
+
+// loadOvhConf loads the OVH INI configuration from the standard configuration file paths,
+// or from the file set in OVH_CONFIG_FILE only.
 func loadOvhConf() (*ini.File, error) {
+	if path := os.Getenv(ovhConfFileEnv); path != "" {
+		return ini.LooseLoad(path)
+	}
+
 	paths := []interface{}{}
 
 	home, homeErr := os.UserHomeDir()
