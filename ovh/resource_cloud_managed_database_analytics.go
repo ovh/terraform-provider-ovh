@@ -601,7 +601,7 @@ func (r *cloudManagedDatabaseServiceResource) ModifyPlan(ctx context.Context, re
 		resp.Diagnostics.Append(req.State.GetAttribute(ctx, attribute, &prior)...)
 		if !configured.IsNull() && !configured.IsUnknown() && !configured.Equal(prior) {
 			resp.Diagnostics.AddAttributeError(attribute, "Network can't change",
-				"The API can't move a service to another network, and recreating the service. Change its network outside of Terraform, such as with the API v1, then set network_id and subnet_id to the new values.")
+				"The API can't move a service to another network, and recreating the service would lose its data. Change its network outside of Terraform, such as with the API v1, then set network_id and subnet_id to the new values.")
 		}
 	}
 	if resp.Diagnostics.HasError() {

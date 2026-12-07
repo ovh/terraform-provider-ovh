@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
@@ -15,6 +20,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 const (
@@ -63,6 +70,25 @@ func managedDatabaseIntegrationTestState() CloudManagedDatabaseIntegrationModel 
 	state.Status = types.StringValue("READY")
 	state.Checksum = types.StringValue("c1")
 	return state
+}
+
+// managedDatabaseIntegrationTestImport returns the answer to the import of i1, which holds its private
+// state.
+func managedDatabaseIntegrationTestImport(t *testing.T, r *cloudManagedDatabaseIntegrationResource) fwresource.ImportStateResponse {
+	t.Helper()
+	resp := fwresource.ImportStateResponse{State: managedDatabaseObjectTestState(t, r, nil)}
+	resp.Private = newZero(resp.Private)
+	r.ImportState(context.Background(), fwresource.ImportStateRequest{ID: "pj/postgresql/" + managedDatabasePostgresqlTestId + "/i1"}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
+	}
+	return resp
+}
+
+// newZero returns a new zero value of the type p points to, which works for a type internal to the
+// framework, such as the private state data.
+func newZero[T any](p *T) *T {
+	return new(T)
 }
 
 func TestCloudManagedDatabasePostgresqlIntegrationCreate(t *testing.T) {
@@ -120,27 +146,34 @@ func TestCloudManagedDatabasePostgresqlIntegrationRead(t *testing.T) {
 func TestCloudManagedDatabasePostgresqlIntegrationModifyPlan(t *testing.T) {
 	ctx := context.Background()
 	r := NewCloudManagedDatabaseIntegrationResource().(*cloudManagedDatabaseIntegrationResource)
+	imported := managedDatabaseIntegrationTestImport(t, r).Private
 
 	for name, tc := range map[string]struct {
 		current, planned types.Map
+		imported         bool
 		replace          bool
 	}{
-		"unchanged": {managedDatabaseIntegrationTestParameters("pg"), managedDatabaseIntegrationTestParameters("pg"), false},
-		"changed":   {managedDatabaseIntegrationTestParameters("pg"), managedDatabaseIntegrationTestParameters("other"), true},
-		"removed":   {managedDatabaseIntegrationTestParameters("pg"), types.MapNull(types.StringType), true},
+		"unchanged": {managedDatabaseIntegrationTestParameters("pg"), managedDatabaseIntegrationTestParameters("pg"), false, false},
+		"changed":   {managedDatabaseIntegrationTestParameters("pg"), managedDatabaseIntegrationTestParameters("other"), false, true},
+		"removed":   {managedDatabaseIntegrationTestParameters("pg"), types.MapNull(types.StringType), false, true},
+		"added":     {types.MapNull(types.StringType), managedDatabaseIntegrationTestParameters("pg"), false, true},
 		// An import has no parameters: setting them adopts the integration.
-		"imported": {types.MapNull(types.StringType), managedDatabaseIntegrationTestParameters("pg"), false},
+		"imported": {types.MapNull(types.StringType), managedDatabaseIntegrationTestParameters("pg"), true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := managedDatabaseIntegrationTestState()
 			state.Parameters = tc.current
 			plan := state
 			plan.Parameters = tc.planned
-			resp := fwresource.ModifyPlanResponse{Plan: managedDatabaseObjectTestPlan(t, r, &plan)}
-			r.ModifyPlan(ctx, fwresource.ModifyPlanRequest{
+			req := fwresource.ModifyPlanRequest{
 				Plan:  managedDatabaseObjectTestPlan(t, r, &plan),
 				State: managedDatabaseObjectTestState(t, r, &state),
-			}, &resp)
+			}
+			if tc.imported {
+				req.Private = imported
+			}
+			resp := fwresource.ModifyPlanResponse{Plan: managedDatabaseObjectTestPlan(t, r, &plan)}
+			r.ModifyPlan(ctx, req, &resp)
 			if resp.Diagnostics.HasError() {
 				t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
 			}
@@ -151,7 +184,7 @@ func TestCloudManagedDatabasePostgresqlIntegrationModifyPlan(t *testing.T) {
 	}
 }
 
-// After an import, setting the parameters only records them.
+// After an import, setting the parameters only records them, and clears the import mark.
 func TestCloudManagedDatabasePostgresqlIntegrationUpdate(t *testing.T) {
 	ctx := context.Background()
 	r, bodies := newManagedDatabaseIntegrationTestResource(t, map[string][]managedDatabaseTestAnswer{
@@ -162,13 +195,18 @@ func TestCloudManagedDatabasePostgresqlIntegrationUpdate(t *testing.T) {
 	state.Parameters = types.MapNull(types.StringType)
 	plan := managedDatabaseIntegrationTestPlan()
 	plan.Id = state.Id
-	resp := fwresource.UpdateResponse{State: managedDatabaseObjectTestState(t, r, &state)}
+	private := managedDatabaseIntegrationTestImport(t, r).Private
+	resp := fwresource.UpdateResponse{State: managedDatabaseObjectTestState(t, r, &state), Private: private}
 	r.Update(ctx, fwresource.UpdateRequest{
-		Plan:  managedDatabaseObjectTestPlan(t, r, &plan),
-		State: managedDatabaseObjectTestState(t, r, &state),
+		Plan:    managedDatabaseObjectTestPlan(t, r, &plan),
+		State:   managedDatabaseObjectTestState(t, r, &state),
+		Private: private,
 	}, &resp)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
+	}
+	if imported, _ := resp.Private.GetKey(ctx, managedDatabaseIntegrationImported); imported != nil {
+		t.Errorf("the integration is still marked as imported")
 	}
 
 	for _, request := range bodies("") {
@@ -223,6 +261,139 @@ func TestCloudManagedDatabasePostgresqlIntegrationDelete(t *testing.T) {
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
 	}
+}
+
+// newManagedDatabaseIntegrationLiveLikeTestAPI returns the endpoint of a fake API holding at most one
+// integration of the tested PostgreSQL service, i1, which, as with v1, is created and deleted at once
+// and returned without its parameters. It also returns a function giving the bodies of the POST
+// received.
+func newManagedDatabaseIntegrationLiveLikeTestAPI(t *testing.T) (string, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var posts []string
+	exists := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/1.0/auth/time", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, time.Now().Unix())
+	})
+	mux.HandleFunc("/1.0/auth/details", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"account": "xx1111-ovh", "method": "provider"}`)
+	})
+	mux.HandleFunc("POST "+managedDatabaseIntegrationTestPath, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		body, _ := io.ReadAll(r.Body)
+		posts, exists = append(posts, string(body)), true
+		fmt.Fprint(w, managedDatabaseIntegrationTestAnswer("READY"))
+	})
+	mux.HandleFunc(managedDatabaseIntegrationTestItemPath, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case !exists:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"message": "integration not found"}`)
+		case r.Method == http.MethodDelete:
+			exists = false
+			fmt.Fprint(w, managedDatabaseIntegrationTestAnswer("DELETING"))
+		default:
+			fmt.Fprint(w, managedDatabaseIntegrationTestAnswer("READY"))
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server.URL + "/1.0", func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return posts
+	}
+}
+
+// Setting the parameters of an integration created without them recreates it, since the API can't
+// change them. Setting those of an imported integration only records them.
+func TestCloudManagedDatabasePostgresqlIntegrationLiveLikePlan(t *testing.T) {
+	endpoint, posts := newManagedDatabaseIntegrationLiveLikeTestAPI(t)
+	integration := "ovh_cloud_managed_database_integration.integration"
+	provider := fmt.Sprintf(`
+provider "ovh" {
+  endpoint           = %q
+  application_key    = "key"
+  application_secret = "secret"
+  consumer_key       = "consumer"
+}
+`, endpoint)
+	config := func(parameters, blocks string) string {
+		return provider + fmt.Sprintf(`
+resource "ovh_cloud_managed_database_integration" "integration" {
+  service_name           = "pj"
+  engine                 = "postgresql"
+  service_id             = %[1]q
+  source_service_id      = %[1]q
+  destination_service_id = "dst"
+  type                   = "GRAFANA_DATASOURCE"
+  parameters             = %[2]s
+}
+%[3]s`, managedDatabasePostgresqlTestId, parameters, blocks)
+	}
+	// posted checks the number of POST received, and the parameters of the last one.
+	posted := func(count int, parameters map[string]string) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			bodies := posts()
+			if len(bodies) != count {
+				return fmt.Errorf("expected %d POST, got %d", count, len(bodies))
+			}
+			var body managedDatabaseIntegrationCreation
+			if err := json.Unmarshal([]byte(bodies[count-1]), &body); err != nil {
+				return err
+			}
+			if !maps.Equal(body.Parameters, parameters) {
+				return fmt.Errorf("unexpected parameters in the POST: %v", body.Parameters)
+			}
+			return nil
+		}
+	}
+	parameters := map[string]string{"datasource_name": "pg"}
+	action := func(action plancheck.ResourceActionType) resource.ConfigPlanChecks {
+		return resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(integration, action)}}
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("null", ""),
+				Check:  posted(1, nil),
+			},
+			{
+				Config:           config(`{ datasource_name = "pg" }`, ""),
+				ConfigPlanChecks: action(plancheck.ResourceActionReplace),
+				Check:            posted(2, parameters),
+			},
+			{
+				Config: provider + `
+removed {
+  from = ovh_cloud_managed_database_integration.integration
+  lifecycle {
+    destroy = false
+  }
+}
+`,
+			},
+			{
+				Config: config(`{ datasource_name = "pg" }`, fmt.Sprintf(`
+import {
+  to = ovh_cloud_managed_database_integration.integration
+  id = "pj/postgresql/%s/i1"
+}
+`, managedDatabasePostgresqlTestId)),
+				ConfigPlanChecks: action(plancheck.ResourceActionUpdate),
+				Check: resource.ComposeTestCheckFunc(
+					posted(2, parameters),
+					resource.TestCheckResourceAttr(integration, "parameters.datasource_name", "pg"),
+				),
+			},
+		},
+	})
 }
 
 // testAccCloudManagedIntegrationTestCase integrates the tested service of the engine with the existing

@@ -31,7 +31,7 @@ The API doesn't return the parameters: Terraform keeps those of the configuratio
 * `engine` - (Required) Engine of the service: mysql, postgresql, valkey. Changing it recreates the integration.
 * `service_id` - (Required) ID of the service. Changing it recreates the integration.
 * `destination_service_id` - (Required) ID of the destination service. Changing it recreates the integration.
-* `parameters` - (Optional) Parameters of the integration, which depend on its type. The API doesn't return them: a change made outside of Terraform isn't detected, and an import leaves them unset until the configuration sets them, which only records them. Changing them recreates the integration.
+* `parameters` - (Optional, Sensitive) Parameters of the integration, which depend on its type. The API doesn't return them: a change made outside of Terraform isn't detected, and an import leaves them unset until the configuration sets them, which only records them. Changing them recreates the integration.
 * `source_service_id` - (Required) ID of the source service. Changing it recreates the integration.
 * `type` - (Required) Type of the integration. Changing it recreates the integration.
 

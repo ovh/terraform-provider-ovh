@@ -32,6 +32,10 @@ var managedDatabaseIntegrationTypes = []string{
 	"OPENSEARCH_LOGS", "POSTGRESQL_METRICS", "PROMETHEUS", "RSYSLOG",
 }
 
+// managedDatabaseIntegrationImported is the private state key of an imported integration, until an
+// apply records the parameters, which the API doesn't return.
+const managedDatabaseIntegrationImported = "is_imported"
+
 func NewCloudManagedDatabaseIntegrationResource() resource.Resource {
 	return &cloudManagedDatabaseIntegrationResource{managedDatabaseObjectResource{category: managedDatabaseFamily, engines: []string{"mysql", "postgresql", "valkey"}, suffix: "_integration"}}
 }
@@ -70,6 +74,7 @@ func (r *cloudManagedDatabaseIntegrationResource) Schema(ctx context.Context, re
 	attributes["parameters"] = schema.MapAttribute{
 		ElementType: types.StringType,
 		Optional:    true,
+		Sensitive:   true,
 		Description: "Parameters of the integration, which depend on its type. The API doesn't return them: a change made outside of Terraform isn't detected, and an import leaves them unset until the configuration sets them, which only records them. Changing them recreates the integration.",
 	}
 	attributes["status"] = schema.StringAttribute{
@@ -96,7 +101,9 @@ func (r *cloudManagedDatabaseIntegrationResource) ModifyPlan(ctx context.Context
 	var planned, current types.Map
 	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("parameters"), &planned)...)
 	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("parameters"), &current)...)
-	if !current.IsNull() && !planned.Equal(current) {
+	imported, diags := req.Private.GetKey(ctx, managedDatabaseIntegrationImported)
+	resp.Diagnostics.Append(diags...)
+	if !planned.Equal(current) && !(current.IsNull() && imported != nil) {
 		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("parameters"))
 	}
 }
@@ -121,6 +128,7 @@ func (r *cloudManagedDatabaseIntegrationResource) ValidateConfig(ctx context.Con
 
 func (r *cloudManagedDatabaseIntegrationResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	r.importState(ctx, req, resp, "id")
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, managedDatabaseIntegrationImported, []byte("true"))...)
 }
 
 func (r *cloudManagedDatabaseIntegrationResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -202,6 +210,7 @@ func (r *cloudManagedDatabaseIntegrationResource) Update(ctx context.Context, re
 	}
 	data.MergeWith(&integration)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, managedDatabaseIntegrationImported, nil)...)
 }
 
 func (r *cloudManagedDatabaseIntegrationResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
