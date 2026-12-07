@@ -132,9 +132,10 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 				Computed:            true,
 				Description:         "Encryption configuration for the volume. With create_from.backup_id or create_from.snapshot_id, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. Changing this value recreates the resource.",
 				MarkdownDescription: "Encryption configuration for the volume. With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. **Changing this value recreates the resource.**",
+				// RequiresReplace sits on the leaves: an object-level one runs before the nested
+				// UseStateForUnknown and sees the computed kms as unknown on every in-place change.
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.UseStateForUnknown(),
-					objectplanmodifier.RequiresReplace(),
 				},
 				Attributes: map[string]schema.Attribute{
 					"enabled": schema.BoolAttribute{
@@ -154,7 +155,6 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.** Filled from the source with `create_from.backup_id` or `create_from.snapshot_id`.",
 						PlanModifiers: []planmodifier.Object{
 							objectplanmodifier.UseStateForUnknown(),
-							objectplanmodifier.RequiresReplace(),
 						},
 						Attributes: map[string]schema.Attribute{
 							"domain_id": schema.StringAttribute{

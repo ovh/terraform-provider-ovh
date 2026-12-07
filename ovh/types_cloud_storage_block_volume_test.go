@@ -145,10 +145,6 @@ func TestCloudStorageBlockVolumeSchema_EncryptionEnabledRequiresReplace(t *testi
 		t.Fatalf("expected encryption attribute to be SingleNestedAttribute, got %T", resp.Schema.Attributes["encryption"])
 	}
 
-	if len(encryptionAttr.PlanModifiers) == 0 {
-		t.Fatal("expected encryption object attribute to have replace plan modifier")
-	}
-
 	enabledAttr, ok := encryptionAttr.Attributes["enabled"].(schema.BoolAttribute)
 	if !ok {
 		t.Fatalf("expected encryption.enabled attribute to be BoolAttribute, got %T", encryptionAttr.Attributes["enabled"])
