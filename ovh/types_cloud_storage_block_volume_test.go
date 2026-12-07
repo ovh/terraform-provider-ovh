@@ -145,10 +145,6 @@ func TestCloudStorageBlockVolumeSchema_EncryptionEnabledRequiresReplace(t *testi
 		t.Fatalf("expected encryption attribute to be SingleNestedAttribute, got %T", resp.Schema.Attributes["encryption"])
 	}
 
-	if len(encryptionAttr.PlanModifiers) == 0 {
-		t.Fatal("expected encryption object attribute to have replace plan modifier")
-	}
-
 	enabledAttr, ok := encryptionAttr.Attributes["enabled"].(schema.BoolAttribute)
 	if !ok {
 		t.Fatalf("expected encryption.enabled attribute to be BoolAttribute, got %T", encryptionAttr.Attributes["enabled"])
@@ -156,5 +152,133 @@ func TestCloudStorageBlockVolumeSchema_EncryptionEnabledRequiresReplace(t *testi
 
 	if len(enabledAttr.PlanModifiers) == 0 {
 		t.Fatal("expected encryption.enabled to have RequiresReplace plan modifier")
+	}
+}
+
+func blockVolumeSchema(t *testing.T) schema.Schema {
+	t.Helper()
+	var resp resource.SchemaResponse
+	(&cloudStorageBlockVolumeResource{}).Schema(context.Background(), resource.SchemaRequest{}, &resp)
+	return resp.Schema
+}
+
+// size defaults to the source size with create_from.backup_id or snapshot_id,
+// so an omitted size must plan as the stored value instead of a diff.
+func TestCloudStorageBlockVolumeSchema_SizeIsOptionalComputedAndKeepsState(t *testing.T) {
+	sizeAttr, ok := blockVolumeSchema(t).Attributes["size"].(schema.Int64Attribute)
+	if !ok {
+		t.Fatal("expected size to be an Int64Attribute")
+	}
+	if sizeAttr.Required || !sizeAttr.Optional || !sizeAttr.Computed {
+		t.Fatalf("expected size Optional+Computed, got Required=%t Optional=%t Computed=%t", sizeAttr.Required, sizeAttr.Optional, sizeAttr.Computed)
+	}
+	if len(sizeAttr.PlanModifiers) == 0 {
+		t.Fatal("expected size to keep its state value when unset (UseStateForUnknown)")
+	}
+}
+
+// The API fills encryption.kms from the source, so a configured
+// encryption without kms must accept the key the API returns.
+func TestCloudStorageBlockVolumeSchema_EncryptionKMSIsComputed(t *testing.T) {
+	encryptionAttr := blockVolumeSchema(t).Attributes["encryption"].(schema.SingleNestedAttribute)
+	kmsAttr, ok := encryptionAttr.Attributes["kms"].(schema.SingleNestedAttribute)
+	if !ok {
+		t.Fatal("expected encryption.kms to be a SingleNestedAttribute")
+	}
+	if !kmsAttr.Optional || !kmsAttr.Computed {
+		t.Fatalf("expected encryption.kms Optional+Computed, got Optional=%t Computed=%t", kmsAttr.Optional, kmsAttr.Computed)
+	}
+}
+
+func TestCloudStorageBlockVolumeToCreate_OmitsUnknownSize(t *testing.T) {
+	model := CloudStorageBlockVolumeModel{
+		Name:             ovhtypes.NewTfStringValue("restored"),
+		Size:             types.Int64Unknown(),
+		Region:           ovhtypes.NewTfStringValue("GRA9"),
+		AvailabilityZone: ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+		VolumeType:       ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+		Encryption:       types.ObjectUnknown(BlockVolumeEncryptionAttrTypes()),
+		CreateFrom: types.ObjectValueMust(
+			CreateFromAttrTypes(),
+			map[string]attr.Value{
+				"backup_id":   ovhtypes.NewTfStringValue("backup-1"),
+				"snapshot_id": ovhtypes.TfStringValue{StringValue: types.StringNull()},
+				"image_id":    ovhtypes.TfStringValue{StringValue: types.StringNull()},
+			},
+		),
+	}
+
+	raw, err := json.Marshal(model.ToCreate())
+	if err != nil {
+		t.Fatalf("marshal create payload: %v", err)
+	}
+	var body struct {
+		TargetSpec map[string]json.RawMessage `json:"targetSpec"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("unmarshal create payload: %v", err)
+	}
+
+	for _, key := range []string{"size", "volumeType", "encryption"} {
+		if v, ok := body.TargetSpec[key]; ok {
+			t.Fatalf("targetSpec.%s must be left to the source when unset, got %s", key, v)
+		}
+	}
+	if string(body.TargetSpec["createFrom"]) != `{"backupId":"backup-1"}` {
+		t.Fatalf("unexpected targetSpec.createFrom: got %s", body.TargetSpec["createFrom"])
+	}
+}
+
+func TestCloudStorageBlockVolumeMergeWith_ReadsSizeAndEncryptionFromSource(t *testing.T) {
+	model := CloudStorageBlockVolumeModel{
+		Size:       types.Int64Unknown(),
+		Encryption: types.ObjectUnknown(BlockVolumeEncryptionAttrTypes()),
+		CreateFrom: types.ObjectValueMust(
+			CreateFromAttrTypes(),
+			map[string]attr.Value{
+				"backup_id":   ovhtypes.TfStringValue{StringValue: types.StringNull()},
+				"snapshot_id": ovhtypes.NewTfStringValue("snapshot-1"),
+				"image_id":    ovhtypes.TfStringValue{StringValue: types.StringNull()},
+			},
+		),
+	}
+
+	response := &CloudStorageBlockVolumeAPIResponse{
+		Id:             "volume-1",
+		ResourceStatus: "READY",
+		TargetSpec: &CloudStorageBlockVolumeTarget{
+			Location:   &CloudStorageBlockVolumeLocation{Region: "GRA9"},
+			Name:       "restored",
+			Size:       50,
+			VolumeType: "HIGH_SPEED",
+			Encryption: &CloudStorageBlockVolumeEncryption{
+				Enabled: true,
+				Kms:     &CloudStorageBlockVolumeEncryptionKMS{DomainID: "domain-1", ServiceKeyID: "key-1"},
+			},
+			CreateFrom: &CloudStorageBlockVolumeCreateFrom{SnapshotID: "snapshot-1"},
+		},
+	}
+
+	model.MergeWith(context.Background(), response)
+
+	if model.Size.ValueInt64() != 50 {
+		t.Fatalf("expected size from targetSpec, got %s", model.Size)
+	}
+
+	wantEncryption := types.ObjectValueMust(
+		BlockVolumeEncryptionAttrTypes(),
+		map[string]attr.Value{
+			"enabled": types.BoolValue(true),
+			"kms": types.ObjectValueMust(
+				BlockVolumeEncryptionKMSAttrTypes(),
+				map[string]attr.Value{
+					"domain_id":      ovhtypes.NewTfStringValue("domain-1"),
+					"service_key_id": ovhtypes.NewTfStringValue("key-1"),
+				},
+			),
+		},
+	)
+	if !model.Encryption.Equal(wantEncryption) {
+		t.Fatalf("expected encryption from the source, got %s", model.Encryption)
 	}
 }

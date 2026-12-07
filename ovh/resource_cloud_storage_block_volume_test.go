@@ -566,6 +566,221 @@ resource "ovh_cloud_storage_block_volume" "volume" {
 	})
 }
 
+// A volume restored from a backup with no size and no encryption takes both from
+// the source, and re-planning the same config must not show a diff.
+func TestAccCloudStorageBlockVolume_createFromBackupInheritsSource(t *testing.T) {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
+
+	sourceName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	backupName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	restoredName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+
+	config := fmt.Sprintf(`
+resource "ovh_cloud_storage_block_volume" "source" {
+  service_name = "%[1]s"
+  name         = "%[2]s"
+  size         = 20
+  region       = "%[3]s"
+  volume_type  = "CLASSIC"
+
+  encryption = {
+    enabled = true
+  }
+}
+
+resource "ovh_cloud_storage_block_volume_backup" "backup" {
+  service_name = "%[1]s"
+  name         = "%[4]s"
+  region       = "%[3]s"
+  volume_id    = ovh_cloud_storage_block_volume.source.id
+}
+
+resource "ovh_cloud_storage_block_volume" "restored" {
+  service_name = "%[1]s"
+  name         = "%[5]s"
+  region       = "%[3]s"
+
+  create_from = {
+    backup_id = ovh_cloud_storage_block_volume_backup.backup.id
+  }
+}
+`, serviceName, sourceName, region, backupName, restoredName)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckCloud(t)
+			testAccCheckCloudProjectExists(t)
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "current_state.size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "volume_type", "CLASSIC"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "encryption.enabled", "true"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "current_state.encryption.enabled", "true"),
+					resource.TestCheckResourceAttrPair("ovh_cloud_storage_block_volume.restored", "create_from.backup_id", "ovh_cloud_storage_block_volume_backup.backup", "id"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.restored", "resource_status", "READY"),
+				),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					},
+				},
+			},
+			{
+				ResourceName:      "ovh_cloud_storage_block_volume.restored",
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: testAccCloudStorageBlockVolumeImportStateIdFunc("ovh_cloud_storage_block_volume.restored"),
+			},
+		},
+	})
+}
+
+// The API fills the computed encryption.kms, so a rename or resize of a volume configured with
+// encryption = { enabled = true } and no kms must stay an in-place update, not a replacement.
+func TestAccCloudStorageBlockVolume_encryptedUpdateInPlace(t *testing.T) {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
+
+	volumeName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	updatedName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+
+	encryptedVolumeConfig := func(name string, sizeInGB int) string {
+		return fmt.Sprintf(`
+resource "ovh_cloud_storage_block_volume" "volume" {
+  service_name = "%s"
+  name         = "%s"
+  size         = %d
+  region       = "%s"
+  volume_type  = "CLASSIC"
+
+  encryption = {
+    enabled = true
+  }
+}
+`, serviceName, name, sizeInGB, region)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckCloud(t)
+			testAccCheckCloudProjectExists(t)
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: encryptedVolumeConfig(volumeName, 10),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "encryption.enabled", "true"),
+					resource.TestCheckNoResourceAttr("ovh_cloud_storage_block_volume.volume", "encryption.kms.domain_id"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "current_state.encryption.enabled", "true"),
+				),
+			},
+			{
+				Config: encryptedVolumeConfig(updatedName, 20),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_cloud_storage_block_volume.volume", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "name", updatedName),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "encryption.enabled", "true"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "current_state.encryption.enabled", "true"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "resource_status", "READY"),
+				),
+			},
+		},
+	})
+}
+
+// A volume created from a snapshot with no size and no encryption takes both from
+// the source, and re-planning the same config must not show a diff.
+func TestAccCloudStorageBlockVolume_createFromSnapshotInheritsSource(t *testing.T) {
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	region := os.Getenv("OVH_CLOUD_PROJECT_REGION_TEST")
+
+	sourceName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	snapshotName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+	createdName := acctest.RandomWithPrefix(testAccResourceCloudStorageBlockVolumeNamePrefix)
+
+	config := fmt.Sprintf(`
+resource "ovh_cloud_storage_block_volume" "source" {
+  service_name = "%[1]s"
+  name         = "%[2]s"
+  size         = 20
+  region       = "%[3]s"
+  volume_type  = "CLASSIC"
+
+  encryption = {
+    enabled = true
+  }
+}
+
+resource "ovh_cloud_storage_block_volume_snapshot" "snapshot" {
+  service_name = "%[1]s"
+  name         = "%[4]s"
+  region       = "%[3]s"
+  volume_id    = ovh_cloud_storage_block_volume.source.id
+}
+
+resource "ovh_cloud_storage_block_volume" "from_snapshot" {
+  service_name = "%[1]s"
+  name         = "%[5]s"
+  region       = "%[3]s"
+
+  create_from = {
+    snapshot_id = ovh_cloud_storage_block_volume_snapshot.snapshot.id
+  }
+}
+`, serviceName, sourceName, region, snapshotName, createdName)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckCloud(t)
+			testAccCheckCloudProjectExists(t)
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "current_state.size", "20"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "volume_type", "CLASSIC"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "encryption.enabled", "true"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "current_state.encryption.enabled", "true"),
+					resource.TestCheckResourceAttrPair("ovh_cloud_storage_block_volume.from_snapshot", "create_from.snapshot_id", "ovh_cloud_storage_block_volume_snapshot.snapshot", "id"),
+					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.from_snapshot", "resource_status", "READY"),
+				),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					},
+				},
+			},
+			{
+				ResourceName:      "ovh_cloud_storage_block_volume.from_snapshot",
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: testAccCloudStorageBlockVolumeImportStateIdFunc("ovh_cloud_storage_block_volume.from_snapshot"),
+			},
+		},
+	})
+}
+
 const testAccResourceCloudStorageBlockVolumeNamePrefix = "tf-test-volume-v2-"
 
 func testAccCloudStorageBlockVolumeImportStateIdFunc(resourceName string) resource.ImportStateIdFunc {

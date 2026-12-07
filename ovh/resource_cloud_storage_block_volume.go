@@ -7,22 +7,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/ovh/go-ovh/ovh"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
 var (
-	_ resource.Resource                = (*cloudStorageBlockVolumeResource)(nil)
-	_ resource.ResourceWithConfigure   = (*cloudStorageBlockVolumeResource)(nil)
-	_ resource.ResourceWithImportState = (*cloudStorageBlockVolumeResource)(nil)
+	_ resource.Resource                     = (*cloudStorageBlockVolumeResource)(nil)
+	_ resource.ResourceWithConfigure        = (*cloudStorageBlockVolumeResource)(nil)
+	_ resource.ResourceWithImportState      = (*cloudStorageBlockVolumeResource)(nil)
+	_ resource.ResourceWithConfigValidators = (*cloudStorageBlockVolumeResource)(nil)
+	_ resource.ResourceWithValidateConfig   = (*cloudStorageBlockVolumeResource)(nil)
 )
 
 func NewCloudStorageBlockVolumeResource() resource.Resource {
@@ -82,9 +89,13 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 				MarkdownDescription: "Volume name",
 			},
 			"size": schema.Int64Attribute{
-				Required:            true,
-				Description:         "Size of the volume in GB",
-				MarkdownDescription: "Size of the volume in GB",
+				Optional:            true,
+				Computed:            true,
+				Description:         "Size of the volume in GB. Required for an empty volume or one created from an image. Optional with create_from.backup_id or create_from.snapshot_id: when omitted, the volume gets the size of the source, and an explicit value must not be smaller than the source.",
+				MarkdownDescription: "Size of the volume in GB. Required for an empty volume or one created from an image. Optional with `create_from.backup_id` or `create_from.snapshot_id`: when omitted, the volume gets the size of the source, and an explicit value must not be smaller than the source.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"region": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -119,11 +130,12 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 			"encryption": schema.SingleNestedAttribute{
 				Optional:            true,
 				Computed:            true,
-				Description:         "Encryption configuration for the volume. Changing this value recreates the resource.",
-				MarkdownDescription: "Encryption configuration for the volume. **Changing this value recreates the resource.**",
+				Description:         "Encryption configuration for the volume. With create_from.backup_id or create_from.snapshot_id, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. Changing this value recreates the resource.",
+				MarkdownDescription: "Encryption configuration for the volume. With `create_from.backup_id` or `create_from.snapshot_id`, the source decides the encryption, customer-managed key included: leave this unset, as a value that differs from the source is replaced by the source one and fails the apply. **Changing this value recreates the resource.**",
+				// RequiresReplace sits on the leaves: an object-level one runs before the nested
+				// UseStateForUnknown and sees the computed kms as unknown on every in-place change.
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.UseStateForUnknown(),
-					objectplanmodifier.RequiresReplace(),
 				},
 				Attributes: map[string]schema.Attribute{
 					"enabled": schema.BoolAttribute{
@@ -138,10 +150,11 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 					},
 					"kms": schema.SingleNestedAttribute{
 						Optional:            true,
-						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; cannot be changed afterwards.",
-						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.**",
+						Computed:            true,
+						Description:         "Customer-managed key (CMK) reference used to encrypt the volume. Set at creation only; cannot be changed afterwards. Filled from the source with create_from.backup_id or create_from.snapshot_id.",
+						MarkdownDescription: "Customer-managed key (CMK) reference used to encrypt the volume. **Set at creation only; cannot be changed afterwards.** Filled from the source with `create_from.backup_id` or `create_from.snapshot_id`.",
 						PlanModifiers: []planmodifier.Object{
-							objectplanmodifier.RequiresReplace(),
+							objectplanmodifier.UseStateForUnknown(),
 						},
 						Attributes: map[string]schema.Attribute{
 							"domain_id": schema.StringAttribute{
@@ -168,8 +181,8 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 			},
 			"create_from": schema.SingleNestedAttribute{
 				Optional:            true,
-				Description:         "Source to create the volume from (e.g. restore from a backup). Changing this value recreates the resource.",
-				MarkdownDescription: "Source to create the volume from (e.g. restore from a backup). **Changing this value recreates the resource.**",
+				Description:         "Source to create the volume from (e.g. restore from a backup). Set at most one of backup_id, snapshot_id and image_id. Changing this value recreates the resource.",
+				MarkdownDescription: "Source to create the volume from (e.g. restore from a backup). Set at most one of `backup_id`, `snapshot_id` and `image_id`. **Changing this value recreates the resource.**",
 				PlanModifiers: []planmodifier.Object{
 					objectplanmodifier.RequiresReplace(),
 				},
@@ -177,20 +190,23 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 					"backup_id": schema.StringAttribute{
 						CustomType:          ovhtypes.TfStringType{},
 						Optional:            true,
-						Description:         "Identifier of a backup to restore the volume from",
-						MarkdownDescription: "Identifier of a backup to restore the volume from",
+						Description:         "Identifier of a backup to restore the volume from. size and volume_type default to the source values, and encryption follows the source.",
+						MarkdownDescription: "Identifier of a backup to restore the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.",
 					},
 					"snapshot_id": schema.StringAttribute{
 						CustomType:          ovhtypes.TfStringType{},
 						Optional:            true,
-						Description:         "Identifier of a snapshot to create the volume from",
-						MarkdownDescription: "Identifier of a snapshot to create the volume from",
+						Description:         "Identifier of a snapshot to create the volume from. size and volume_type default to the source values, and encryption follows the source.",
+						MarkdownDescription: "Identifier of a snapshot to create the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.",
 					},
 					"image_id": schema.StringAttribute{
 						CustomType:          ovhtypes.TfStringType{},
 						Optional:            true,
-						Description:         "UUID of a Glance image to create the volume from. The resulting volume will be bootable. volumeType is required when using this field.",
-						MarkdownDescription: "UUID of a Glance image to create the volume from. The resulting volume will be bootable. `volumeType` is required when using this field.",
+						Description:         "UUID of a Glance image to create the volume from. The resulting volume will be bootable. volume_type and size are required when using this field.",
+						MarkdownDescription: "UUID of a Glance image to create the volume from. The resulting volume will be bootable. `volume_type` and `size` are required when using this field.",
+						Validators: []validator.String{
+							stringvalidator.AlsoRequires(path.MatchRoot("size")),
+						},
 					},
 				},
 			},
@@ -336,6 +352,49 @@ func (r *cloudStorageBlockVolumeResource) Schema(ctx context.Context, req resour
 				},
 			},
 		},
+	}
+}
+
+// A null or unknown create_from matches as itself in these path expressions and counts as not
+// configured or not yet known, so a volume without a source is checked on size alone.
+func (r *cloudStorageBlockVolumeResource) ConfigValidators(_ context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		resourcevalidator.AtLeastOneOf(
+			path.MatchRoot("size"),
+			path.MatchRoot("create_from").AtName("backup_id"),
+			path.MatchRoot("create_from").AtName("snapshot_id"),
+		),
+		resourcevalidator.Conflicting(
+			path.MatchRoot("create_from").AtName("backup_id"),
+			path.MatchRoot("create_from").AtName("snapshot_id"),
+			path.MatchRoot("create_from").AtName("image_id"),
+		),
+	}
+}
+
+// ValidateConfig only warns: an encryption that matches the source still applies.
+func (r *cloudStorageBlockVolumeResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var encryption, createFrom types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("encryption"), &encryption)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("create_from"), &createFrom)...)
+	if resp.Diagnostics.HasError() || encryption.IsNull() || createFrom.IsNull() || createFrom.IsUnknown() {
+		return
+	}
+
+	createFromAttributes := createFrom.Attributes()
+	for _, sourceAttributeName := range []string{"backup_id", "snapshot_id"} {
+		sourceID, isDeclared := createFromAttributes[sourceAttributeName]
+		if !isDeclared || sourceID.IsNull() {
+			continue
+		}
+
+		resp.Diagnostics.AddAttributeWarning(
+			path.Root("encryption"),
+			"Encryption is decided by the source",
+			fmt.Sprintf("With create_from.%s, the source decides the encryption of the new volume, customer-managed key included. "+
+				"A value that differs from the source fails the apply. Remove the encryption block.", sourceAttributeName),
+		)
+		return
 	}
 }
 
