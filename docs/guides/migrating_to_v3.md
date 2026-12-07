@@ -10,7 +10,7 @@ The complete changelog can be found [here](https://github.com/ovh/terraform-prov
 
 ## Recommended upgrade path
 
-Every replacement listed in this guide already exists in the latest v2 release, except the removal of `email` from `ovh_cloud_project_alerting`, which goes with the version bump. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
+Every replacement listed in this guide already exists in the latest v2 release, with two exceptions that go with the version bump: the removal of `email` from `ovh_cloud_project_alerting` and the new layout of `ovh_vrackservices`. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
 
 1. Upgrade to the latest v2 release (`version = "~> 2.26"`) and run `terraform plan`: it should show no change.
 2. Apply the configuration changes described below, one section at a time, and run `terraform plan` after each of them. A plan that replaces or destroys a resource means a mapping is wrong: fix the configuration before going further.
@@ -143,3 +143,82 @@ resource "ovh_cloud_instance" "boot_from_volume" {
 !> Giving the role `BOOT` to another volume than the former first entry of `volume_ids` replaces the instance. Check that the plan shows no replacement before applying.
 
 ~> A configuration that set neither `volume_ids` nor `volumes` needs no change: the current attachments are kept. To detach every data volume, set `volumes = []`.
+
+## `ovh_vrackservices`: service ranges moved out of the subnets
+
+The `ovh_vrackservices` resource and the `ovh_vrackservices` and `ovh_vrackservicess` data sources follow the vRack Services API revision that adds BGP. The service ranges are no longer nested in the subnets, each subnet names its availability zone, and the product status becomes a configuration status.
+
+| v2 | v3 |
+|---|---|
+| `target_spec.subnets[].service_range` | `target_spec.services.service_range[]`, linked to its subnet by `subnet_cidr` |
+| `target_spec.subnets[].service_endpoints` | `target_spec.services.service_range[].service_endpoints` |
+| — | `target_spec.subnets[].az` (required) |
+| `current_state.subnets[].service_range` | `current_state.services.service_range[]` |
+| `current_state.subnets[].service_endpoints` | `current_state.services.service_range[].service_endpoints` |
+| `current_state.product_status` | `current_state.configuration_status.status` (`DRAFT`, `READY`, `SUSPENDED`): `READY` replaces `ACTIVE` |
+
+```terraform
+# v2
+resource "ovh_vrackservices" "my_vrackservices" {
+  ovh_subsidiary = "FR"
+  plan = [
+    {
+      plan_code     = "vrack-services"
+      duration      = "P1M"
+      pricing_mode  = "default"
+      configuration = [{ label = "region_name", value = "eu-west-lim" }]
+    },
+  ]
+
+  target_spec = {
+    subnets = [
+      {
+        cidr              = "192.168.0.0/24"
+        service_range     = { cidr = "192.168.0.0/29" }
+        service_endpoints = [{ managed_service_urn = "<managed service URN>" }]
+      },
+    ]
+  }
+}
+```
+
+```terraform
+# v3
+resource "ovh_vrackservices" "my_vrackservices" {
+  ovh_subsidiary = "FR"
+  plan = [
+    {
+      plan_code     = "vrack-services"
+      duration      = "P1M"
+      pricing_mode  = "default"
+      configuration = [{ label = "region_name", value = "eu-west-lim" }]
+    },
+  ]
+
+  target_spec = {
+    subnets = [
+      {
+        az   = "eu-west-lim-a"
+        cidr = "192.168.0.0/24"
+      },
+    ]
+    services = {
+      service_range = [
+        {
+          cidr              = "192.168.0.0/29"
+          subnet_cidr       = "192.168.0.0/24"
+          service_endpoints = [{ managed_service_urn = "<managed service URN>" }]
+        },
+      ]
+    }
+  }
+}
+```
+
+`az` is the availability zone of the subnet. It is not exposed in v2: once on v3, read the one of an existing subnet from `current_state.subnets[].az` of the `ovh_vrackservices` data source.
+
+The provider upgrades the saved state to the new layout, and reads `az` from the API on the next refresh. With the rewritten configuration, the plan shows no change: the vRack Services is neither replaced nor updated.
+
+~> The new layout only exists in v3, so the configuration cannot be rewritten beforehand: rewrite it in the same change as the version bump of step 3.
+
+~> Once the plan is clean, run `terraform apply -refresh-only` to save the upgraded state. Until then, `terraform show` and `terraform state show` fail with `schema version 0 for ovh_vrackservices.<name> in state does not match version 1 from the provider`.

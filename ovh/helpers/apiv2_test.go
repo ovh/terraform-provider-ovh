@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -115,5 +116,105 @@ func TestGetAllPagesV2_SinglePage(t *testing.T) {
 	}
 	if regionCalls != 1 {
 		t.Errorf("expected exactly 1 page request, got %d", regionCalls)
+	}
+}
+
+func TestWaitForAPIv2ResourceStatusReady(t *testing.T) {
+	const resourcePath = "/v2/test/resource/id"
+
+	type response struct {
+		status int
+		body   string
+	}
+
+	testCases := map[string]struct {
+		// Responses served in order, the last one is repeated
+		responses     []response
+		expectedError string
+		expectedCalls int32
+	}{
+		"ready": {
+			responses: []response{
+				{http.StatusOK, `{"resourceStatus":"UPDATING"}`},
+				{http.StatusOK, `{"resourceStatus":"READY"}`},
+			},
+			expectedCalls: 2,
+		},
+		"error without task error": {
+			responses: []response{
+				{http.StatusOK, `{"resourceStatus":"ERROR","currentTasks":[{"id":"task","errors":[]}]}`},
+			},
+			expectedError: "resource is in status ERROR",
+			expectedCalls: 1,
+		},
+		"error with task errors": {
+			responses: []response{
+				{http.StatusOK, `{"resourceStatus":"ERROR","currentTasks":[` +
+					`{"errors":[{"message":"quota exceeded"}]},{"errors":[{"message":""},{"message":"no route"}]}]}`},
+			},
+			expectedError: "resource is in status ERROR: quota exceeded; no route",
+			expectedCalls: 1,
+		},
+		"client error": {
+			responses: []response{
+				{http.StatusForbidden, `{"message":"This call has not been granted"}`},
+			},
+			expectedError: `(status code 403): "This call has not been granted"`,
+			expectedCalls: 1,
+		},
+		"not found": {
+			responses: []response{
+				{http.StatusNotFound, `{"message":"Resource not found"}`},
+			},
+			expectedError: `(status code 404): "Resource not found"`,
+			expectedCalls: 1,
+		},
+		"transient errors then ready": {
+			responses: []response{
+				{http.StatusTooManyRequests, `{"message":"Too many requests"}`},
+				{http.StatusRequestTimeout, `{"message":"Request timeout"}`},
+				{http.StatusInternalServerError, `{"message":"Internal server error"}`},
+				{http.StatusOK, `{"resourceStatus":"READY"}`},
+			},
+			expectedCalls: 4,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/auth/time":
+					fmt.Fprint(w, "1700000000")
+				case resourcePath:
+					idx := int(calls.Add(1)) - 1
+					if idx >= len(tc.responses) {
+						idx = len(tc.responses) - 1
+					}
+					w.WriteHeader(tc.responses[idx].status)
+					fmt.Fprint(w, tc.responses[idx].body)
+				default:
+					t.Errorf("unexpected request path: %q", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			err := WaitForAPIv2ResourceStatusReady(context.Background(), newTestClient(t, server.URL), resourcePath)
+			switch {
+			case tc.expectedError == "" && err != nil:
+				t.Fatalf("unexpected error: %s", err)
+			case tc.expectedError != "" && err == nil:
+				t.Fatalf("expected error %q, got none", tc.expectedError)
+			case tc.expectedError != "" && !strings.HasSuffix(err.Error(), tc.expectedError):
+				t.Fatalf("expected error ending with %q, got %q", tc.expectedError, err)
+			}
+
+			if got := calls.Load(); got != tc.expectedCalls {
+				t.Fatalf("expected %d calls, got %d", tc.expectedCalls, got)
+			}
+		})
 	}
 }
