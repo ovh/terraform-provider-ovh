@@ -56,6 +56,7 @@ func (d *vrackServicesResource) Configure(_ context.Context, req resource.Config
 
 func (d *vrackServicesResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = VrackServicesResourceSchema(ctx)
+	resp.Schema.Version = vrackServicesSchemaVersion
 }
 
 func (d *vrackServicesResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

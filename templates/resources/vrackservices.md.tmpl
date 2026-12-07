@@ -84,7 +84,7 @@ To upgrade:
 
 1. Rewrite `target_spec` as above. With the previous configuration, the plan fails with `attribute "az" is required`, and nothing is changed.
 2. Run `terraform plan`: it shows no changes, as the new attributes are read from the API.
-3. Run `terraform apply -refresh-only` once to save the state with the new schema. Until then, `terraform show` and `terraform state show` fail with `unsupported attribute "product_status"`.
+3. Run `terraform apply -refresh-only` once to save the state with the new schema. Until then, `terraform show` and `terraform state show` fail with `schema version 0 for ovh_vrackservices.<name> in state does not match version 1 from the provider`.
 
 ## Example Usage
 
