@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -73,23 +72,6 @@ func (d *cloudFloatingIPDataSource) Schema(ctx context.Context, req datasource.S
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
 				Description: "Availability zone of the floating IP",
-			},
-			"location": schema.SingleNestedAttribute{
-				Computed:           true,
-				Description:        "Location of the floating IP",
-				DeprecationMessage: "Use region and availability_zone.",
-				Attributes: map[string]schema.Attribute{
-					"region": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Region",
-					},
-					"availability_zone": schema.StringAttribute{
-						CustomType:  ovhtypes.TfStringType{},
-						Computed:    true,
-						Description: "Availability zone",
-					},
-				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
@@ -226,14 +208,12 @@ func (d *cloudFloatingIPDataSource) Schema(ctx context.Context, req datasource.S
 }
 
 // cloudFloatingIPDataSourceModel is the Terraform state model for this data source.
-// It mirrors the resource model plus the deprecated location object.
 type cloudFloatingIPDataSourceModel struct {
 	ServiceName      ovhtypes.TfStringValue `tfsdk:"service_name"`
 	Id               ovhtypes.TfStringValue `tfsdk:"id"`
 	Description      ovhtypes.TfStringValue `tfsdk:"description"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 	Checksum         ovhtypes.TfStringValue `tfsdk:"checksum"`
 	CreatedAt        ovhtypes.TfStringValue `tfsdk:"created_at"`
 	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
@@ -274,28 +254,14 @@ func (d *cloudFloatingIPDataSource) Read(ctx context.Context, req datasource.Rea
 		return
 	}
 
-	// Reuse the resource model's mapping, then project it onto the data source
-	// model, which also carries the deprecated location object.
+	// Reuse the resource model's mapping, then project it onto the data source model.
 	var m CloudFloatingIPModel
 	m.ServiceName = data.ServiceName
 	m.Id = data.Id
 	m.MergeWith(ctx, &responseData)
 
-	locationVal, diags := types.ObjectValue(
-		cloudPublicIPLocationAttrTypes(),
-		map[string]attr.Value{
-			"region":            m.Region,
-			"availability_zone": m.AvailabilityZone,
-		},
-	)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
 	data.Region = m.Region
 	data.AvailabilityZone = m.AvailabilityZone
-	data.Location = locationVal
 	data.Description = m.Description
 	data.Checksum = m.Checksum
 	data.CreatedAt = m.CreatedAt

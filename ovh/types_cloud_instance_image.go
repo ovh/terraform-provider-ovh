@@ -36,7 +36,6 @@ type CloudInstanceImageModel struct {
 	UpdatedAt        ovhtypes.TfStringValue `tfsdk:"updated_at"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 }
 
 func instanceImageItemAttrTypes() map[string]attr.Type {
@@ -53,7 +52,6 @@ func instanceImageItemAttrTypes() map[string]attr.Type {
 		"updated_at":        ovhtypes.TfStringType{},
 		"region":            ovhtypes.TfStringType{},
 		"availability_zone": ovhtypes.TfStringType{},
-		"location":          types.ObjectType{AttrTypes: instanceLocationAttrTypes()},
 	}
 }
 
@@ -69,5 +67,4 @@ func (m *CloudInstanceImageModel) MergeWith(ctx context.Context, response *Cloud
 	m.CreatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(response.CreatedAt)}
 	m.UpdatedAt = ovhtypes.TfStringValue{StringValue: types.StringValue(response.UpdatedAt)}
 	m.Region, m.AvailabilityZone = cloudInstanceCatalogRootLocation(response.Location)
-	m.Location = buildCloudInstanceLocationObject(response.Location)
 }

@@ -18,7 +18,6 @@ type CloudSubnetModel struct {
 	CIDR             ovhtypes.TfStringValue `tfsdk:"cidr"`
 	Region           ovhtypes.TfStringValue `tfsdk:"region"`
 	AvailabilityZone ovhtypes.TfStringValue `tfsdk:"availability_zone"`
-	Location         types.Object           `tfsdk:"location"`
 
 	// Optional
 	Description     ovhtypes.TfStringValue `tfsdk:"description"`
@@ -127,7 +126,6 @@ func (m *CloudSubnetModel) MergeWith(ctx context.Context, response *CloudSubnetA
 	}
 
 	// network_id is a path parameter, not part of targetSpec: it keeps the config value.
-	m.Location = types.ObjectNull(subnetDataLocationAttrTypes())
 	m.Region, m.AvailabilityZone = subnetRegionAndAZ(nil)
 	m.HostRoutes = buildSubnetHostRoutesList(nil)
 	if response.TargetSpec != nil {
@@ -136,16 +134,6 @@ func (m *CloudSubnetModel) MergeWith(ctx context.Context, response *CloudSubnetA
 		m.CIDR = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.CIDR)}
 
 		m.Region, m.AvailabilityZone = subnetRegionAndAZ(response.TargetSpec.Location)
-		if response.TargetSpec.Location != nil {
-			m.Location, _ = types.ObjectValue(
-				subnetDataLocationAttrTypes(),
-				map[string]attr.Value{
-					"region": m.Region,
-				},
-			)
-		} else {
-			m.Location = types.ObjectNull(subnetDataLocationAttrTypes())
-		}
 
 		if response.TargetSpec.Description != "" {
 			m.Description = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Description)}
@@ -211,14 +199,6 @@ func buildSubnetHostRoutesList(routes []CloudSubnetAPIHostRoute) basetypes.ListV
 		)
 	}
 	return types.ListValueMust(elemType, routeObjs)
-}
-
-// subnetDataLocationAttrTypes returns the attr types for the root-level
-// location object exposed by the subnet data sources.
-func subnetDataLocationAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"region": ovhtypes.TfStringType{},
-	}
 }
 
 func subnetRegionAndAZ(location *CloudSubnetAPILocation) (ovhtypes.TfStringValue, ovhtypes.TfStringValue) {

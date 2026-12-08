@@ -85,7 +85,6 @@ func (d *cloudKeyManagerContainersDataSource) Schema(ctx context.Context, req da
 						},
 						"region":            keyManagerRegionDataSourceSchema(),
 						"availability_zone": keyManagerAvailabilityZoneDataSourceSchema(),
-						"location":          keyManagerDeprecatedLocationDataSourceSchema(),
 						"name": schema.StringAttribute{
 							CustomType:  ovhtypes.TfStringType{},
 							Computed:    true,
@@ -132,12 +131,10 @@ func (d *cloudKeyManagerContainersDataSource) Read(ctx context.Context, req data
 	for _, c := range apiContainers {
 		name := ""
 		containerType := ""
-		locationObj := types.ObjectNull(keyManagerLocationAttrTypes())
 		region, availabilityZone := keyManagerRootLocation(nil)
 		if c.TargetSpec != nil {
 			name = c.TargetSpec.Name
 			containerType = c.TargetSpec.Type
-			locationObj = buildKeyManagerLocationObject(c.TargetSpec.Location)
 			region, availabilityZone = keyManagerRootLocation(c.TargetSpec.Location)
 		}
 
@@ -158,7 +155,6 @@ func (d *cloudKeyManagerContainersDataSource) Read(ctx context.Context, req data
 				"resource_status":   ovhtypes.TfStringValue{StringValue: types.StringValue(c.ResourceStatus)},
 				"region":            region,
 				"availability_zone": availabilityZone,
-				"location":          locationObj,
 				"name":              ovhtypes.TfStringValue{StringValue: types.StringValue(name)},
 				"type":              ovhtypes.TfStringValue{StringValue: types.StringValue(containerType)},
 				"current_state":     currentStateObj,
