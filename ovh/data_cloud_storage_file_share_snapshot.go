@@ -110,6 +110,11 @@ func fileShareSnapshotDataSourceAttributes() map[string]schema.Attribute {
 					Computed:    true,
 					Description: "Size of the snapshot in GB",
 				},
+				"status": schema.StringAttribute{
+					CustomType:  ovhtypes.TfStringType{},
+					Computed:    true,
+					Description: "Snapshot status (AVAILABLE, CREATING, DELETED, DELETING, ERROR, ERROR_DELETING, MANAGE_ERROR, MANAGE_STARTING, RESTORING, UNMANAGED, UNMANAGE_ERROR, UNMANAGE_STARTING)",
+				},
 				"location": schema.SingleNestedAttribute{
 					Computed:    true,
 					Description: "Current location",
@@ -241,6 +246,7 @@ func buildFileShareSnapshotCurrentStateObject(state *CloudStorageFileShareSnapsh
 			"description": ovhtypes.TfStringValue{StringValue: types.StringValue(state.Description)},
 			"share_id":    ovhtypes.TfStringValue{StringValue: types.StringValue(shareId)},
 			"size":        types.Int64Value(state.Size),
+			"status":      ovhtypes.TfStringValue{StringValue: types.StringValue(state.Status)},
 			"location":    locObj,
 		},
 	)

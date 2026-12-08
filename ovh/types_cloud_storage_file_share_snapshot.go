@@ -45,6 +45,7 @@ type CloudStorageFileShareSnapshotCurrentState struct {
 	Description string                                 `json:"description,omitempty"`
 	Share       *CloudStorageFileShareSnapshotShareRef `json:"share,omitempty"`
 	Size        int64                                  `json:"size,omitempty"`
+	Status      string                                 `json:"status,omitempty"`
 	Location    *CloudStorageFileShareAPILocation      `json:"location,omitempty"`
 }
 
@@ -105,6 +106,7 @@ func FileShareSnapshotCurrentStateAttrTypes() map[string]attr.Type {
 		"description": ovhtypes.TfStringType{},
 		"share_id":    ovhtypes.TfStringType{},
 		"size":        types.Int64Type,
+		"status":      ovhtypes.TfStringType{},
 		"location": types.ObjectType{AttrTypes: map[string]attr.Type{
 			"region":            ovhtypes.TfStringType{},
 			"availability_zone": ovhtypes.TfStringType{},
@@ -151,6 +153,7 @@ func (m *CloudStorageFileShareSnapshotModel) MergeWith(ctx context.Context, resp
 				"description": ovhtypes.TfStringValue{StringValue: types.StringValue(response.CurrentState.Description)},
 				"share_id":    ovhtypes.TfStringValue{StringValue: types.StringValue(shareId)},
 				"size":        types.Int64Value(response.CurrentState.Size),
+				"status":      ovhtypes.TfStringValue{StringValue: types.StringValue(response.CurrentState.Status)},
 				"location":    locObj,
 			},
 		)

@@ -78,6 +78,7 @@ func TestAccCloudStorageFileShareSnapshot_basic(t *testing.T) {
 					resource.TestCheckResourceAttrSet("ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.name"),
 					resource.TestCheckResourceAttrSet("ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.share_id"),
 					resource.TestCheckResourceAttrSet("ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.size"),
+					resource.TestCheckResourceAttrSet("ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.status"),
 					resource.TestCheckResourceAttr("ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.location.region", region),
 				),
 			},
