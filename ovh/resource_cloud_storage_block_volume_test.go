@@ -120,6 +120,11 @@ resource "ovh_cloud_storage_block_volume" "volume" {
 			},
 			{
 				Config: updatedConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_cloud_storage_block_volume.volume", plancheck.ResourceActionUpdate),
+					},
+				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "name", updatedName),
 					resource.TestCheckResourceAttr("ovh_cloud_storage_block_volume.volume", "size", "20"),
