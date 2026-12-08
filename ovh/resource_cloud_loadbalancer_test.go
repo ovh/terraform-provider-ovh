@@ -86,7 +86,7 @@ func TestAccCloudLoadbalancer_pinnedVipIp(t *testing.T) {
 
 	lbName := acctest.RandomWithPrefix(testAccResourceCloudLoadbalancerNamePrefix)
 
-	config := fmt.Sprintf(`
+	configTemplate := `
 resource "ovh_cloud_loadbalancer" "test" {
   service_name = "%s"
   name         = "%s"
@@ -96,10 +96,12 @@ resource "ovh_cloud_loadbalancer" "test" {
   network = {
     id        = "%s"
     subnet_id = "%s"
-    ip        = "%s"
+    %s
   }
 }
-`, serviceName, lbName, region, flavorName, vipNetworkId, vipSubnetId, vipIp)
+`
+	config := fmt.Sprintf(configTemplate, serviceName, lbName, region, flavorName, vipNetworkId, vipSubnetId, fmt.Sprintf("ip = %q", vipIp))
+	configWithoutIP := fmt.Sprintf(configTemplate, serviceName, lbName, region, flavorName, vipNetworkId, vipSubnetId, "")
 
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
@@ -117,6 +119,20 @@ resource "ovh_cloud_loadbalancer" "test" {
 					resource.TestCheckResourceAttr("ovh_cloud_loadbalancer.test", "current_state.network.addresses.0.ip", vipIp),
 					resource.TestCheckResourceAttr("ovh_cloud_loadbalancer.test", "current_state.network.addresses.0.type", "FIXED"),
 					resource.TestCheckResourceAttr("ovh_cloud_loadbalancer.test", "resource_status", "READY"),
+				),
+			},
+			// The API keeps the pinned address in its spec; the state must not drift back to it.
+			{
+				Config: configWithoutIP,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_cloud_loadbalancer.test", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckNoResourceAttr("ovh_cloud_loadbalancer.test", "network.ip"),
+					resource.TestCheckResourceAttr("ovh_cloud_loadbalancer.test", "current_state.network.addresses.0.ip", vipIp),
+					resource.TestCheckResourceAttr("ovh_cloud_loadbalancer.test", "current_state.network.addresses.0.type", "FIXED"),
 				),
 			},
 		},
@@ -293,6 +309,139 @@ resource "ovh_cloud_loadbalancer" "test" {
 						plancheck.ExpectEmptyPlan(),
 					},
 				},
+			},
+		},
+	})
+}
+
+// TestAccCloudLoadbalancer_floatingIpAttachDetach attaches, swaps then detaches
+// an existing floating IP through network.ip without replacing the load balancer.
+func TestAccCloudLoadbalancer_floatingIpAttachDetach(t *testing.T) {
+	const rn = "ovh_cloud_loadbalancer.test"
+
+	serviceName := os.Getenv("OVH_CLOUD_PROJECT_SERVICE_TEST")
+	region := os.Getenv("OVH_CLOUD_PROJECT_LOADBALANCER_REGION_TEST")
+	flavorName := "SMALL"
+
+	netName := acctest.RandomWithPrefix("tf-test-lb-net")
+	subnetName := acctest.RandomWithPrefix("tf-test-lb-subnet")
+	gwName := acctest.RandomWithPrefix("tf-test-lb-fip-gw")
+	fipDescription := acctest.RandomWithPrefix("tf-test-lb-fip")
+	lbName := acctest.RandomWithPrefix(testAccResourceCloudLoadbalancerNamePrefix)
+
+	prerequisites := testAccCloudInstanceNetSubnetConfig(serviceName, region, netName, subnetName) + fmt.Sprintf(`
+resource "ovh_cloud_gateway" "gw" {
+  service_name = ovh_cloud_network_private_vrack.net.service_name
+  name         = "%s"
+  region       = "%s"
+  subnet_ids   = [ovh_cloud_network_private_vrack_subnet.subnet.id]
+
+  external_gateway = {
+    enabled = true
+    model   = "S"
+  }
+}
+
+resource "ovh_cloud_floating_ip" "fip" {
+  service_name = "%s"
+  region       = "%s"
+  description  = "%s"
+}
+
+resource "ovh_cloud_floating_ip" "fip_b" {
+  service_name = "%s"
+  region       = "%s"
+  description  = "%s-b"
+}
+`, gwName, region, serviceName, region, fipDescription, serviceName, region, fipDescription)
+
+	lbTemplate := `
+resource "ovh_cloud_loadbalancer" "test" {
+  service_name = "%s"
+  name         = "%s"
+  region       = "%s"
+  flavor_name  = "%s"
+
+  network = {
+    subnet_id = ovh_cloud_network_private_vrack_subnet.subnet.id
+    %s
+  }
+
+  # A floating IP can only be associated once the subnet is attached to a gateway
+  # with an external gateway enabled.
+  depends_on = [ovh_cloud_gateway.gw]
+}
+`
+
+	configWithoutFIP := prerequisites + fmt.Sprintf(lbTemplate, serviceName, lbName, region, flavorName, "")
+	configWithFIP := prerequisites + fmt.Sprintf(lbTemplate, serviceName, lbName, region, flavorName, "ip = ovh_cloud_floating_ip.fip.id")
+	configWithFIPB := prerequisites + fmt.Sprintf(lbTemplate, serviceName, lbName, region, flavorName, "ip = ovh_cloud_floating_ip.fip_b.id")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckCredentials(t)
+			checkEnvOrSkip(t, "OVH_CLOUD_PROJECT_SERVICE_TEST")
+			checkEnvOrSkip(t, "OVH_CLOUD_PROJECT_LOADBALANCER_REGION_TEST")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: configWithoutFIP,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "resource_status", "READY"),
+					resource.TestCheckNoResourceAttr(rn, "network.ip"),
+					resource.TestCheckResourceAttr(rn, "current_state.network.addresses.#", "1"),
+					resource.TestCheckResourceAttr(rn, "current_state.network.addresses.0.type", "FIXED"),
+				),
+			},
+			{
+				Config: configWithFIP,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "resource_status", "READY"),
+					resource.TestCheckResourceAttrPair(rn, "network.ip", "ovh_cloud_floating_ip.fip", "id"),
+					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.network.addresses.*", map[string]string{"type": "FLOATING"}),
+					resource.TestCheckTypeSetElemAttrPair(rn, "current_state.network.addresses.*.ip", "ovh_cloud_floating_ip.fip", "id"),
+				),
+			},
+			{
+				ResourceName:      rn,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: testAccCloudLoadbalancerImportStateIdFunc(rn),
+			},
+			{
+				Config: configWithFIPB,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "resource_status", "READY"),
+					resource.TestCheckResourceAttrPair(rn, "network.ip", "ovh_cloud_floating_ip.fip_b", "id"),
+					resource.TestCheckResourceAttr(rn, "current_state.network.addresses.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs(rn, "current_state.network.addresses.*", map[string]string{"type": "FLOATING"}),
+					resource.TestCheckTypeSetElemAttrPair(rn, "current_state.network.addresses.*.ip", "ovh_cloud_floating_ip.fip_b", "id"),
+				),
+			},
+			{
+				Config: configWithoutFIP,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(rn, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(rn, "resource_status", "READY"),
+					resource.TestCheckNoResourceAttr(rn, "network.ip"),
+					resource.TestCheckResourceAttr(rn, "current_state.network.addresses.#", "1"),
+					resource.TestCheckResourceAttr(rn, "current_state.network.addresses.0.type", "FIXED"),
+				),
 			},
 		},
 	})

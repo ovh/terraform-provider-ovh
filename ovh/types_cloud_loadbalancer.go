@@ -97,8 +97,9 @@ type CloudLoadbalancerCreatePayload struct {
 
 // Update payload — uses a separate struct without immutable fields
 type CloudLoadbalancerUpdateTargetSpec struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
+	Name        string                          `json:"name"`
+	Description string                          `json:"description,omitempty"`
+	Network     *CloudLoadbalancerAPINetworkRef `json:"network,omitempty"`
 }
 
 type CloudLoadbalancerUpdatePayload struct {
@@ -120,6 +121,29 @@ func loadbalancerObjectString(attrs map[string]attr.Value, key string) string {
 	}
 
 	return ""
+}
+
+func (m *CloudLoadbalancerModel) networkIPOmitted() bool {
+	if m.Network.IsNull() || m.Network.IsUnknown() {
+		return false
+	}
+
+	ip, ok := m.Network.Attributes()["ip"]
+	return ok && ip != nil && ip.IsNull()
+}
+
+func loadbalancerIsFixedAddress(state *CloudLoadbalancerAPICurrentState, ip string) bool {
+	if ip == "" || state == nil || state.Network == nil {
+		return false
+	}
+
+	for _, address := range state.Network.Addresses {
+		if address.IP == ip && address.Type == "FIXED" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ToCreate converts the Terraform model to the API create payload
@@ -157,8 +181,8 @@ func (m *CloudLoadbalancerModel) ToCreate() *CloudLoadbalancerCreatePayload {
 }
 
 // ToUpdate converts the Terraform model to the API update payload
-// Note: location, network and flavor are immutable and not included in update payload
-func (m *CloudLoadbalancerModel) ToUpdate(checksum string) *CloudLoadbalancerUpdatePayload {
+// Note: location and flavor are immutable and not included in update payload
+func (m *CloudLoadbalancerModel) ToUpdate(checksum string, state *CloudLoadbalancerModel) *CloudLoadbalancerUpdatePayload {
 	targetSpec := &CloudLoadbalancerUpdateTargetSpec{
 		Name: m.Name.ValueString(),
 	}
@@ -166,6 +190,16 @@ func (m *CloudLoadbalancerModel) ToUpdate(checksum string) *CloudLoadbalancerUpd
 	// Handle optional description
 	if !m.Description.IsNull() && !m.Description.IsUnknown() {
 		targetSpec.Description = m.Description.ValueString()
+	}
+
+	// The API only changes the floating IP from network.ip; an absent ip detaches it.
+	plannedIP := loadbalancerObjectString(m.Network.Attributes(), "ip")
+	stateNetwork := state.Network.Attributes()
+	if plannedIP != loadbalancerObjectString(stateNetwork, "ip") {
+		targetSpec.Network = &CloudLoadbalancerAPINetworkRef{
+			SubnetID: loadbalancerObjectString(stateNetwork, "subnet_id"),
+			IP:       plannedIP,
+		}
 	}
 
 	return &CloudLoadbalancerUpdatePayload{
@@ -342,15 +376,10 @@ func (m *CloudLoadbalancerModel) MergeWith(ctx context.Context, response *CloudL
 		}
 
 		if response.TargetSpec.Network != nil {
-			// The API never invents an ip: keep the configured one when it echoes back empty
-			configuredIP := ""
-			if !m.Network.IsNull() && !m.Network.IsUnknown() {
-				configuredIP = loadbalancerObjectString(m.Network.Attributes(), "ip")
-			}
-
 			ip := response.TargetSpec.Network.IP
-			if ip == "" {
-				ip = configuredIP
+			// A private address pinned at creation stays in the stored spec once ip leaves the config
+			if m.networkIPOmitted() && loadbalancerIsFixedAddress(response.CurrentState, ip) {
+				ip = ""
 			}
 
 			ipVal := ovhtypes.TfStringValue{StringValue: types.StringNull()}
