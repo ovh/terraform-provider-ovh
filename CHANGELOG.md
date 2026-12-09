@@ -1,3 +1,57 @@
+## 2.27.0 (December 9, 2026)
+
+🎉 Features:
+
+* New resource: `ovh_cloud_managed_analytics_integration`, an integration between a ClickHouse, Grafana, Kafka, Kafka Connect, Kafka MirrorMaker or OpenSearch service and another service ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_analytics_log_subscription`, to forward one kind of logs of a service to a Logs Data Platform stream ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_analytics_prometheus`, to enable the Prometheus endpoint of a ClickHouse, Kafka, Kafka Connect, Kafka MirrorMaker or OpenSearch service and manage its credentials ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_database_integration`, for the MySQL, PostgreSQL and Valkey services ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_database_log_subscription`, to forward one kind of logs of a service to a Logs Data Platform stream ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_database_mongodb_prometheus`, to enable the Prometheus endpoint of a MongoDB service and manage its credentials ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New resource: `ovh_cloud_managed_database_prometheus`, to enable the Prometheus endpoint of a MySQL, PostgreSQL or Valkey service and manage its credentials ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+
+* New datasource: `ovh_cloud_managed_analytics_log_kind` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_analytics_log_kinds`, the kinds of logs a service can forward ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_analytics_log_subscription` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_analytics_log_subscriptions` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_database_log_kind` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_database_log_kinds`, the kinds of logs a service can forward ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_database_log_subscription` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* New datasource: `ovh_cloud_managed_database_log_subscriptions` ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+
+💪 Improvements:
+
+* `r/ovh_cloud_storage_block_volume`: `size` is now optional when `create_from` holds a `backup_id` or a `snapshot_id`, and defaults to the size of the source. The plan refuses a volume with neither `size` nor such a source, and more than one of `create_from.backup_id`, `create_from.snapshot_id` and `create_from.image_id`. Setting `encryption` with a backup or snapshot source shows a warning, as the source decides the encryption, customer-managed key included ([#1635](https://github.com/ovh/terraform-provider-ovh/pull/1635))
+* Add `region` and `availability_zone` at the root of the data source, or on each item of the list, next to `location`. This applies to `d/ovh_cloud_floating_ip`, `d/ovh_cloud_floating_ips`, `d/ovh_cloud_gateway`, `d/ovh_cloud_gateways`, `d/ovh_cloud_instance_flavor`, `d/ovh_cloud_instance_flavors`, `d/ovh_cloud_instance_image`, `d/ovh_cloud_instance_images`, `d/ovh_cloud_key_manager_container`, `d/ovh_cloud_key_manager_containers`, `d/ovh_cloud_key_manager_secret`, `d/ovh_cloud_key_manager_secrets`, `d/ovh_cloud_network_private_vrack_subnet`, `d/ovh_cloud_network_private_vrack_subnets`, `d/ovh_cloud_storage_block_volume`, `d/ovh_cloud_storage_block_volume_snapshot`, `d/ovh_cloud_storage_block_volume_snapshots`, `d/ovh_cloud_storage_block_volumes`, `d/ovh_cloud_storage_file_share`, `d/ovh_cloud_storage_file_share_network`, `d/ovh_cloud_storage_file_share_networks`, `d/ovh_cloud_storage_file_shares` ([#1629](https://github.com/ovh/terraform-provider-ovh/pull/1629))
+* Add `region` at the root of the data source, or on each item of the list, next to `location`. This applies to `d/ovh_cloud_instance_snapshot`, `d/ovh_cloud_instance_snapshots`, `d/ovh_cloud_network_private_vrack`, `d/ovh_cloud_network_private_vracks`, `d/ovh_cloud_security_group`, `d/ovh_cloud_security_groups`, `d/ovh_cloud_storage_block_volume_backup`, `d/ovh_cloud_storage_block_volume_backups`, `d/ovh_cloud_storage_object_bucket`, `d/ovh_cloud_storage_object_buckets`, `d/ovh_cloud_storage_swift_container`, `d/ovh_cloud_storage_swift_containers` ([#1629](https://github.com/ovh/terraform-provider-ovh/pull/1629))
+
+⚠️ Deprecations:
+
+* `location` is deprecated in favor of `region` and `availability_zone` in the 34 data sources that gained them above ([#1629](https://github.com/ovh/terraform-provider-ovh/pull/1629))
+
+🐜 Bug fixes:
+
+* `r/ovh_cloud_storage_block_volume`: A volume created without `encryption.kms` no longer plans a replacement once the API fills `encryption.kms`, which it now does with the customer-managed key of the volume, also when the key comes from a source backup or snapshot. `encryption.kms` holds the key of the volume when the configuration leaves it out, and removing it from the configuration plans no change. A configured key that differs from the key of the volume still recreates it ([#1594](https://github.com/ovh/terraform-provider-ovh/pull/1594))
+* `r/ovh_cloud_managed_database`, `r/ovh_cloud_managed_analytics`: A change of `network.network_id` or `network.subnet_id` now fails at plan instead of recreating the service, which lost its data. The API can't move a service to another network: change it outside of Terraform, such as with the API v1, then set the new IDs ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* `r/ovh_cloud_managed_database*`, `r/ovh_cloud_managed_analytics*`: Calls now retry while the API answers a `Client::Conflict::SystemUnavailable` error, instead of failing ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* `r/ovh_dedicated_server`, `r/ovh_dedicated_server_update`: When IAM takes more than 10 minutes to reflect a new `display_name`, the apply now ends with a warning instead of an error. The server stays in the state, and the resources that depend on it are applied ([#1620](https://github.com/ovh/terraform-provider-ovh/pull/1620))
+
+📚 Documentation:
+
+* Public Cloud resources migration guide: `size` of `ovh_cloud_storage_block_volume` is optional with a backup or snapshot source, `encryption` follows that source, and `create_from` takes only one source ([#1635](https://github.com/ovh/terraform-provider-ovh/pull/1635))
+* `r/ovh_cloud_managed_database`, `r/ovh_cloud_managed_analytics`: Leave `prometheus_enabled` unset when an `ovh_cloud_managed_*_prometheus` resource enables the endpoint ([#1618](https://github.com/ovh/terraform-provider-ovh/pull/1618))
+* `r/ovh_cloud_project_kube_nodepool`: Describe `taints`, and add an example that reserves a node pool for the MKS system workloads with a `CriticalAddonsOnly` taint ([#1616](https://github.com/ovh/terraform-provider-ovh/pull/1616))
+* `r/ovh_cloud_storage_object_bucket`: The user of `owner_user_id` needs a role with the object storage permission (`objectstore_operator`, `administrator`...), or the API refuses the bucket ([#1625](https://github.com/ovh/terraform-provider-ovh/pull/1625))
+
+⚙️ General:
+
+* Bump `github.com/hashicorp/terraform-plugin-sdk/v2` from 2.40.1 to 2.41.1 ([#1631](https://github.com/ovh/terraform-provider-ovh/pull/1631))
+* Bump `github.com/ovh/go-ovh` from 1.9.0 to 1.10.0 ([#1631](https://github.com/ovh/terraform-provider-ovh/pull/1631))
+* Bump `github.com/peterhellberg/duration` from 0.0.2 to 0.0.4 ([#1631](https://github.com/ovh/terraform-provider-ovh/pull/1631))
+* Bump `golang.org/x/net` from 0.62.0 to 0.63.0 ([#1631](https://github.com/ovh/terraform-provider-ovh/pull/1631))
+
+❤️ Thanks for your contributions ❤️
+
 ## 2.26.0 (November 24, 2026)
 
 🎉 Features:
