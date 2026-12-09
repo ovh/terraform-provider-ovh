@@ -251,17 +251,92 @@ func VrackservicesDataSourceSchema(ctx context.Context) schema.Schema {
 										Description:         "Service range CIDR",
 										MarkdownDescription: "Service range CIDR",
 									},
+									"dhcp": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"dedicated_server_interface_associations": schema.ListNestedAttribute{
+												NestedObject: schema.NestedAttributeObject{
+													Attributes: map[string]schema.Attribute{
+														"ip": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "Private IP of the dedicated server interface",
+															MarkdownDescription: "Private IP of the dedicated server interface",
+														},
+														"netboot": schema.BoolAttribute{
+															CustomType:          ovhtypes.TfBoolType{},
+															Computed:            true,
+															Description:         "Whether the dedicated server interface netboots from the vRack Services",
+															MarkdownDescription: "Whether the dedicated server interface netboots from the vRack Services",
+														},
+														"uuid": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "UUID of the dedicated server interface",
+															MarkdownDescription: "UUID of the dedicated server interface",
+														},
+													},
+													CustomType: CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+														ObjectType: types.ObjectType{
+															AttrTypes: CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx),
+														},
+													},
+												},
+												CustomType:          ovhtypes.NewTfListNestedType[CurrentStateServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+												Computed:            true,
+												Description:         "Associations between dedicated server interfaces and private IPs",
+												MarkdownDescription: "Associations between dedicated server interfaces and private IPs",
+											},
+											"display_name": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Display name of the DHCP configuration",
+												MarkdownDescription: "Display name of the DHCP configuration",
+											},
+										},
+										CustomType: CurrentStateServicesServiceRangeDhcpType{
+											ObjectType: types.ObjectType{
+												AttrTypes: CurrentStateServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+											},
+										},
+										Computed:            true,
+										Description:         "DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
+										MarkdownDescription: "DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
+									},
+									"dhcp_configuration_status": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"reason": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Reason for the status (`MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS`), unset when the status is `READY`",
+												MarkdownDescription: "Reason for the status (`MISSING_DEDICATED_SERVER_INTERFACE_ASSOCIATIONS`), unset when the status is `READY`",
+											},
+											"status": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Configuration status (`DRAFT`, `READY`)",
+												MarkdownDescription: "Configuration status (`DRAFT`, `READY`)",
+											},
+										},
+										CustomType: CurrentStateServicesServiceRangeDhcpConfigurationStatusType{
+											ObjectType: types.ObjectType{
+												AttrTypes: CurrentStateServicesServiceRangeDhcpConfigurationStatusValue{}.AttributeTypes(ctx),
+											},
+										},
+										Computed:            true,
+										Description:         "DHCP configuration status (Beta)",
+										MarkdownDescription: "DHCP configuration status (Beta)",
+									},
 									"remaining_ips": schema.Int64Attribute{
 										CustomType:          ovhtypes.TfInt64Type{},
 										Computed:            true,
 										Description:         "Number of remaining IPs in the service range",
 										MarkdownDescription: "Number of remaining IPs in the service range",
 									},
-									"reserved_ips": schema.Int64Attribute{
+									"remaining_reserved_ips": schema.Int64Attribute{
 										CustomType:          ovhtypes.TfInt64Type{},
 										Computed:            true,
-										Description:         "Number of service range IPs reserved by OVHcloud",
-										MarkdownDescription: "Number of service range IPs reserved by OVHcloud",
+										Description:         "Number of OVHcloud-reserved IPs still free",
+										MarkdownDescription: "Number of OVHcloud-reserved IPs still free",
 									},
 									"service_endpoints": schema.ListNestedAttribute{
 										NestedObject: schema.NestedAttributeObject{
@@ -346,6 +421,12 @@ func VrackservicesDataSourceSchema(ctx context.Context) schema.Schema {
 										Computed:            true,
 										Description:         "Number of service range IPs assigned to the managed services",
 										MarkdownDescription: "Number of service range IPs assigned to the managed services",
+									},
+									"used_reserved_ips": schema.Int64Attribute{
+										CustomType:          ovhtypes.TfInt64Type{},
+										Computed:            true,
+										Description:         "Number of OVHcloud-reserved IPs in use, e.g. by the DHCP service IP",
+										MarkdownDescription: "Number of OVHcloud-reserved IPs in use, e.g. by the DHCP service IP",
 									},
 								},
 								CustomType: CurrentStateServicesServiceRangeType{
@@ -616,6 +697,51 @@ func VrackservicesDataSourceSchema(ctx context.Context) schema.Schema {
 										Computed:            true,
 										Description:         "Service range CIDR, contained in the referenced subnet",
 										MarkdownDescription: "Service range CIDR, contained in the referenced subnet",
+									},
+									"dhcp": schema.SingleNestedAttribute{
+										Attributes: map[string]schema.Attribute{
+											"dedicated_server_interface_associations": schema.ListNestedAttribute{
+												NestedObject: schema.NestedAttributeObject{
+													Attributes: map[string]schema.Attribute{
+														"ip": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "Private IP of the dedicated server interface. Must be within the subnet CIDR, outside the service range CIDR and outside any BGP range CIDR of that subnet; the first and last addresses of the subnet are reserved. Unique within the subnet",
+															MarkdownDescription: "Private IP of the dedicated server interface. Must be within the subnet CIDR, outside the service range CIDR and outside any BGP range CIDR of that subnet; the first and last addresses of the subnet are reserved. Unique within the subnet",
+														},
+														"uuid": schema.StringAttribute{
+															CustomType:          ovhtypes.TfStringType{},
+															Computed:            true,
+															Description:         "UUID of the dedicated server interface, in lowercase",
+															MarkdownDescription: "UUID of the dedicated server interface, in lowercase",
+														},
+													},
+													CustomType: TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsType{
+														ObjectType: types.ObjectType{
+															AttrTypes: TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue{}.AttributeTypes(ctx),
+														},
+													},
+												},
+												CustomType:          ovhtypes.NewTfListNestedType[TargetSpecServicesServiceRangeDhcpDedicatedServerInterfaceAssociationsValue](ctx),
+												Computed:            true,
+												Description:         "Dedicated server interfaces that netboot from the vRack Services, each with its private IP",
+												MarkdownDescription: "Dedicated server interfaces that netboot from the vRack Services, each with its private IP",
+											},
+											"display_name": schema.StringAttribute{
+												CustomType:          ovhtypes.TfStringType{},
+												Computed:            true,
+												Description:         "Display name of the DHCP configuration",
+												MarkdownDescription: "Display name of the DHCP configuration",
+											},
+										},
+										CustomType: TargetSpecServicesServiceRangeDhcpType{
+											ObjectType: types.ObjectType{
+												AttrTypes: TargetSpecServicesServiceRangeDhcpValue{}.AttributeTypes(ctx),
+											},
+										},
+										Computed:            true,
+										Description:         "Target specification of the DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
+										MarkdownDescription: "Target specification of the DHCP configuration (Beta), used to netboot dedicated servers from the vRack Services",
 									},
 									"service_endpoints": schema.ListNestedAttribute{
 										NestedObject: schema.NestedAttributeObject{

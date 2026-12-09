@@ -428,6 +428,7 @@ func (p *OvhProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		NewVmwareCloudDirectorOrganizationDataSource,
 		NewVrackservicessDataSource,
 		NewVrackservicesDataSource,
+		NewVrackservicesEligibleDedicatedServerInterfacesDataSource,
 		NewVrackDataSource,
 	}
 }
