@@ -74,6 +74,7 @@ data "ovh_cloud_storage_file_share_snapshot" "snapshot" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshot.snapshot", "resource_status"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.share_id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.size"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.status"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_snapshot.snapshot", "current_state.location.region", region),
 				),
 			},

@@ -75,6 +75,7 @@ data "ovh_cloud_storage_file_share_snapshots" "share_snapshots" {
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshots.snapshots", "share_snapshots.0.name"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshots.snapshots", "share_snapshots.0.share_id"),
 					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshots.snapshots", "share_snapshots.0.current_state.size"),
+					resource.TestCheckResourceAttrSet("data.ovh_cloud_storage_file_share_snapshots.snapshots", "share_snapshots.0.current_state.status"),
 					resource.TestCheckResourceAttr("data.ovh_cloud_storage_file_share_snapshots.share_snapshots", "share_snapshots.#", "1"),
 					resource.TestCheckResourceAttrPair(
 						"data.ovh_cloud_storage_file_share_snapshots.share_snapshots", "share_snapshots.0.id",

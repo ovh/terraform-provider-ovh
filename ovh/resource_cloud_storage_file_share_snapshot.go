@@ -168,6 +168,12 @@ func (r *cloudStorageFileShareSnapshotResource) Schema(ctx context.Context, req 
 						Description:         "Size of the snapshot in GB",
 						MarkdownDescription: "Size of the snapshot in GB",
 					},
+					"status": schema.StringAttribute{
+						CustomType:          ovhtypes.TfStringType{},
+						Computed:            true,
+						Description:         "Snapshot status (AVAILABLE, CREATING, DELETED, DELETING, ERROR, ERROR_DELETING, RESTORING)",
+						MarkdownDescription: "Snapshot status (`AVAILABLE`, `CREATING`, `DELETED`, `DELETING`, `ERROR`, `ERROR_DELETING`, `RESTORING`)",
+					},
 					"location": schema.SingleNestedAttribute{
 						Computed:    true,
 						Description: "Current location",
