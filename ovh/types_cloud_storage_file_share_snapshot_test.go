@@ -46,7 +46,7 @@ func TestCloudStorageFileShareSnapshotSchemaMatchesAttrTypes(t *testing.T) {
 }
 
 func TestCloudStorageFileShareSnapshotCurrentStateReadsStatus(t *testing.T) {
-	statuses := []string{"AVAILABLE", "UNMANAGE_STARTING", "SOME_FUTURE_MANILA_STATUS"}
+	statuses := []string{"AVAILABLE", "ERROR_DELETING", "SOME_FUTURE_MANILA_STATUS"}
 
 	for _, status := range statuses {
 		t.Run(status, func(t *testing.T) {

@@ -49,7 +49,7 @@ The following attributes are exported:
   * `description` - Snapshot description.
   * `share_id` - ID of the snapshotted file share.
   * `size` - Size of the snapshot in GB.
-  * `status` - Snapshot status (`AVAILABLE`, `CREATING`, `DELETED`, `DELETING`, `ERROR`, `ERROR_DELETING`, `MANAGE_ERROR`, `MANAGE_STARTING`, `RESTORING`, `UNMANAGED`, `UNMANAGE_ERROR`, `UNMANAGE_STARTING`). A value outside this list is passed through unchanged.
+  * `status` - Snapshot status (`AVAILABLE`, `CREATING`, `DELETED`, `DELETING`, `ERROR`, `ERROR_DELETING`, `RESTORING`). A value outside this list is passed through unchanged.
   * `location` - Current location:
     * `region` - Region.
     * `availability_zone` - Availability zone.

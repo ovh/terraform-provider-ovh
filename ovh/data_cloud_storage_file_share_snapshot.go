@@ -113,7 +113,7 @@ func fileShareSnapshotDataSourceAttributes() map[string]schema.Attribute {
 				"status": schema.StringAttribute{
 					CustomType:  ovhtypes.TfStringType{},
 					Computed:    true,
-					Description: "Snapshot status (AVAILABLE, CREATING, DELETED, DELETING, ERROR, ERROR_DELETING, MANAGE_ERROR, MANAGE_STARTING, RESTORING, UNMANAGED, UNMANAGE_ERROR, UNMANAGE_STARTING)",
+					Description: "Snapshot status (AVAILABLE, CREATING, DELETED, DELETING, ERROR, ERROR_DELETING, RESTORING)",
 				},
 				"location": schema.SingleNestedAttribute{
 					Computed:    true,
