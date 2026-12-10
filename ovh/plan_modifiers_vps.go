@@ -33,7 +33,7 @@ func vpsRequiresReplaceIfPriorKnown() planmodifier.String {
 // only recorded in the state. Update and the plan of current_state share it.
 func vpsChangeWithoutEffect(path string, state tftypes.Value) bool {
 	switch path {
-	case "id", "current_state", "order", "timeouts", "installation.send_password_by_email":
+	case "id", "iam", "current_state", "order", "timeouts", "installation.send_password_by_email":
 		return true
 	case "plan_code", "location.region", "installation.ssh_key", "installation.post_installation_script", "power_state",
 		"installation.from.image_id", "installation.from.image_name":

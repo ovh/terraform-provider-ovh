@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -164,7 +165,17 @@ func TestUpgradeVPSStateV0Ordered(t *testing.T) {
 		"order.order_id":                        "42",
 		"timeouts":                              "<null>",
 		"current_state":                         "<null>",
+		"iam.id":                                "5f0b6a1e-3c2d-4e5f-8a9b-0c1d2e3f4a5b",
+		"iam.urn":                               "urn:v1:eu:resource:vps:vps-1a2b3c4d.vps.ovh.net",
+		"iam.display_name":                      "web-01",
 	})
+	var tags types.Map
+	if diags := state.GetAttribute(context.Background(), path.Root("iam").AtName("tags"), &tags); diags.HasError() {
+		t.Fatal(diags)
+	}
+	if want := types.MapValueMust(types.StringType, map[string]attr.Value{"ovh:env": types.StringValue("prod")}); !tags.Equal(want) {
+		t.Errorf("iam.tags = %v, want %v", tags, want)
+	}
 }
 
 func TestUpgradeVPSStateV0Imported(t *testing.T) {
@@ -192,6 +203,7 @@ func TestUpgradeVPSStateV0Imported(t *testing.T) {
 				"order":         "<null>",
 				"timeouts":      "<null>",
 				"current_state": "<null>",
+				"iam":           "<null>",
 			})
 		})
 	}

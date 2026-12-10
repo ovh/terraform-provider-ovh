@@ -120,7 +120,7 @@ output "vps_ids" {
 
 ## `ovh_vps` resource
 
-The state of an `ovh_vps` resource is migrated automatically by the first `terraform plan` after the upgrade: the VPS keeps its `id`, its service name, and does not need to be imported again. The migration keeps `id`, `plan_code`, `order.duration`, `order.pricing_mode`, `order.order_id`, `display_name`, `installation.ssh_key` and `installation.send_password_by_email`; the refresh that follows reads the other attributes from the VPS. When the previous version imported the VPS, its state has no `plan`: the refresh reads `plan_code`, `order.duration` and `order.pricing_mode` from the billing of the VPS, which calls `GET /services` and `GET /services/*`. If your consumer key has restricted access rules, it must allow them.
+The state of an `ovh_vps` resource is migrated automatically by the first `terraform plan` after the upgrade: the VPS keeps its `id`, its service name, and does not need to be imported again. The migration keeps `id`, `iam`, `plan_code`, `order.duration`, `order.pricing_mode`, `order.order_id`, `display_name`, `installation.ssh_key` and `installation.send_password_by_email`; the refresh that follows reads the other attributes from the VPS. When the previous version imported the VPS, its state has no `plan`: the refresh reads `plan_code`, `order.duration` and `order.pricing_mode` from the billing of the VPS, which calls `GET /services` and `GET /services/*`. If your consumer key has restricted access rules, it must allow them.
 
 | Previous attribute | New attribute |
 |---|---|
@@ -145,7 +145,7 @@ The state of an `ovh_vps` resource is migrated automatically by the first `terra
 | `model.disk` | `current_state.model.disk` |
 | `zone` | `current_state.location.region` |
 | `model.name`, `model.offer`, `model.version`, `model.available_options`, `model.datacenter`, `model.maximum_additionnal_ip` | Removed. `plan_code` holds the plan of the VPS |
-| `iam` | Removed |
+| `iam` | `iam`, unchanged: `iam.urn` is still the URN of the VPS |
 | `cluster`, `keymap`, `sla_monitoring`, `monitoring_ip_blocks`, `offer_type` | Removed |
 
 Before:

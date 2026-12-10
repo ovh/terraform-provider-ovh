@@ -233,6 +233,9 @@ func TestVPSResourceReadImport(t *testing.T) {
 		"installation.post_installation_script": "<null>",
 		"installation.send_password_by_email":   "true",
 		"options.auto_backup":                   "<null>",
+		"iam.id":                                "5f3e6a2c-1b4d-4e8f-9a7b-2c3d4e5f6a7b",
+		"iam.urn":                               "urn:v1:eu:resource:vps:" + vpsTestId,
+		"iam.display_name":                      "web-01",
 		"order.duration":                        "P12M",
 		"order.pricing_mode":                    "upfront12",
 		"order.order_id":                        "<null>",
@@ -527,10 +530,13 @@ func TestVPSResourceCreate(t *testing.T) {
 		return map[string]any{
 			"name": vpsTestId, "displayName": vpsTestId, "state": state, "vcore": 4, "memoryLimit": 8192,
 			"model": map[string]any{"name": "vps-2025-model1", "disk": 160},
+			"iam":   map[string]any{"id": "5f3e6a2c-1b4d-4e8f-9a7b-2c3d4e5f6a7b", "urn": "urn:v1:eu:resource:vps:" + vpsTestId},
 		}
 	})
 
-	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, nil))
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"iam": types.ObjectUnknown(vpsIamAttrTypes()),
+	}))
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
 	}
@@ -571,6 +577,7 @@ func TestVPSResourceCreate(t *testing.T) {
 		"order.duration":                      "P1M",
 		"order.pricing_mode":                  "default",
 		"order.order_id":                      fmt.Sprint(vpsTestOrderId),
+		"iam.urn":                             "urn:v1:eu:resource:vps:" + vpsTestId,
 		"current_state.power_state":           "ACTIVE",
 		"current_state.installation.from.image_name": "Debian 12",
 	})

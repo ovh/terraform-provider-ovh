@@ -62,6 +62,7 @@ output "vps_ipv4" {
 ### Read-Only
 
 - `current_state` (Attributes) Current state of the VPS, read-only (see [below for nested schema](#nestedatt--current_state))
+- `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--iam))
 - `id` (String) Identifier of the VPS, equal to its service name
 
 <a id="nestedatt--installation"></a>
@@ -224,6 +225,19 @@ Read-Only:
 Read-Only:
 
 - `enabled` (Boolean) Whether you subscribed to the manual snapshot option
+
+
+
+
+<a id="nestedatt--iam"></a>
+### Nested Schema for `iam`
+
+Read-Only:
+
+- `display_name` (String) Resource display name
+- `id` (String) Unique identifier of the resource
+- `tags` (Map of String) Resource tags. Tags that were internally computed are prefixed with ovh:
+- `urn` (String) Unique resource name used in policies
 
 ## Ordering a VPS
 

@@ -391,7 +391,7 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 	locations, err := newVPSV1Backend(r.config).locations.get(ctx, client)
 	if err != nil {
 		diags.AddError("Error reading the regions",
-			fmt.Sprintf("Ordering a VPS calls GET /v2/location to find the datacenter of its region: %s", err))
+			fmt.Sprintf("Ordering a VPS reads the regions to find the datacenter of its region: %s", err))
 		return nil, diags
 	}
 
@@ -751,9 +751,10 @@ func (m *VPSResourceModel) mergeRead(ctx context.Context, srv *VPSAPIServer, bil
 	var diags diag.Diagnostics
 
 	var read VPSDataModel
-	read.MergeWith(ctx, srv)
+	read.MergeWith(srv)
 
 	m.Id = read.Id
+	m.Iam = read.Iam
 	m.DisplayName = read.DisplayName
 	// Null in a transitional state (installing, rebooting...): the requested
 	// power state is kept.
@@ -777,7 +778,9 @@ func (m *VPSResourceModel) mergeRead(ctx context.Context, srv *VPSAPIServer, bil
 		maps.Copy(installation, m.Installation.Attributes())
 	}
 	if from, _ := installation["from"].(types.Object); vpsAttributeNull(from, "image_id") && vpsAttributeNull(from, "image_name") {
-		installation["from"] = read.Installation.Attributes()["from"]
+		// The data source leaves its root installation.from null: the
+		// image of the VPS is the target source the backend sets.
+		installation["from"] = vpsInstallationObject(srv.TargetSpec.Installation.From).Attributes()["from"]
 	}
 	if installation["send_password_by_email"].IsNull() {
 		installation["send_password_by_email"] = types.BoolValue(true)

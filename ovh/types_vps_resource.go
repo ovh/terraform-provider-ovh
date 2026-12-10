@@ -26,6 +26,7 @@ import (
 // the contract does not hold (plan_code, location.region, order) and timeouts.
 type VPSResourceModel struct {
 	Id           ovhtypes.TfStringValue `tfsdk:"id"`
+	Iam          types.Object           `tfsdk:"iam"`
 	PlanCode     ovhtypes.TfStringValue `tfsdk:"plan_code"`
 	DisplayName  ovhtypes.TfStringValue `tfsdk:"display_name"`
 	PowerState   ovhtypes.TfStringValue `tfsdk:"power_state"`
@@ -177,12 +178,16 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 	})
 	timeouts.Optional = true
 
+	iam := vpsResourceComputedAttributes(map[string]dsschema.Attribute{"iam": vpsDataSourceAttributes(false)["iam"]})["iam"].(schema.SingleNestedAttribute)
+	iam.PlanModifiers = []planmodifier.Object{objectplanmodifier.UseStateForUnknown()}
+
 	currentState := object(vpsDescCurrentState, vpsResourceCurrentStateAttributes())
 	currentState.Computed = true
 	currentState.PlanModifiers = []planmodifier.Object{vpsCurrentStatePlanModifier()}
 
 	return map[string]schema.Attribute{
 		"id":            id,
+		"iam":           iam,
 		"plan_code":     planCode,
 		"location":      location,
 		"display_name":  displayName,
@@ -213,6 +218,8 @@ func vpsResourceComputedAttributes(attrs map[string]dsschema.Attribute) map[stri
 			out[name] = schema.Int64Attribute{CustomType: a.CustomType, Computed: true, Description: a.Description, MarkdownDescription: a.MarkdownDescription}
 		case dsschema.BoolAttribute:
 			out[name] = schema.BoolAttribute{CustomType: a.CustomType, Computed: true, Description: a.Description, MarkdownDescription: a.MarkdownDescription}
+		case dsschema.MapAttribute:
+			out[name] = schema.MapAttribute{CustomType: a.CustomType, ElementType: a.ElementType, Computed: true, Description: a.Description, MarkdownDescription: a.MarkdownDescription}
 		case dsschema.SingleNestedAttribute:
 			out[name] = schema.SingleNestedAttribute{Computed: true, Description: a.Description, MarkdownDescription: a.MarkdownDescription,
 				Attributes: vpsResourceComputedAttributes(a.Attributes)}
@@ -231,6 +238,7 @@ func vpsResourceComputedAttributes(attrs map[string]dsschema.Attribute) map[stri
 func vpsResourceAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":            ovhtypes.TfStringType{},
+		"iam":           types.ObjectType{AttrTypes: vpsIamAttrTypes()},
 		"plan_code":     ovhtypes.TfStringType{},
 		"display_name":  ovhtypes.TfStringType{},
 		"power_state":   ovhtypes.TfStringType{},

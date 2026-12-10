@@ -169,6 +169,20 @@ func TestVPSResourceCurrentStateMatchesDataSource(t *testing.T) {
 	}
 }
 
+// iam of the resource is the one of the data source: same attributes, types
+// and descriptions.
+func TestVPSResourceIamMatchesDataSource(t *testing.T) {
+	got := vpsTestResourceAttributes("", map[string]schema.Attribute{"iam": vpsResourceAttributes()["iam"]}, map[string]vpsTestAttributeInfo{})
+	want := vpsTestDataSourceAttributes("", map[string]dsschema.Attribute{"iam": vpsDataSourceAttributes(false)["iam"]}, map[string]vpsTestAttributeInfo{})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("iam: got %+v, want %+v", got, want)
+	}
+	attrTypes := vpsResourceAttrTypes()["iam"].(types.ObjectType).AttrTypes
+	if !reflect.DeepEqual(attrTypes, vpsIamAttrTypes()) {
+		t.Errorf("iam types: got %v, want %v", attrTypes, vpsIamAttrTypes())
+	}
+}
+
 func TestVPSResourceSchemaHasNoServer(t *testing.T) {
 	for p := range vpsTestResourceAttributes("", vpsResourceAttributes(), map[string]vpsTestAttributeInfo{}) {
 		if strings.Contains(strings.ToLower(p), "server") {
@@ -182,6 +196,11 @@ func TestVPSResourceSchemaModes(t *testing.T) {
 	// required, optional, computed
 	want := map[string][3]bool{
 		"id":                                    {false, false, true},
+		"iam":                                   {false, false, true},
+		"iam.id":                                {false, false, true},
+		"iam.urn":                               {false, false, true},
+		"iam.display_name":                      {false, false, true},
+		"iam.tags":                              {false, false, true},
 		"plan_code":                             {true, false, false},
 		"location":                              {true, false, false},
 		"location.region":                       {true, false, false},

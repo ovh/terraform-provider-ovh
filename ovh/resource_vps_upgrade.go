@@ -22,8 +22,8 @@ func (r *vpsResource) UpgradeState(context.Context) map[int64]resource.StateUpgr
 }
 
 // upgradeVPSStateV0 keeps what the former state knows and the new schema holds:
-// the id, the plan code and the terms of the order, the order id, the display
-// name and the installation settings. The other attributes are null: the Read
+// the id, the IAM metadata, the plan code and the terms of the order, the order
+// id, the display name and the installation settings. The other attributes are null: the Read
 // that follows fills them, as after an import.
 func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse) {
 	var (
@@ -31,6 +31,7 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 		doNotSendPassword                    types.Bool
 		orderId                              types.Int64
 		plans                                types.List
+		iam                                  types.Object
 	)
 	for p, target := range map[string]any{
 		"id":                   &id,
@@ -39,6 +40,7 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 		"public_ssh_key":       &sshKey,
 		"do_not_send_password": &doNotSendPassword,
 		"plan":                 &plans,
+		"iam":                  &iam,
 	} {
 		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(p), target)...)
 	}
@@ -61,6 +63,7 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 
 	data := VPSResourceModel{
 		Id:           ovhtypes.TfStringValue{StringValue: id},
+		Iam:          vpsIamFromV0(&resp.Diagnostics, iam),
 		PlanCode:     ovhtypes.TfStringValue{StringValue: planCode},
 		DisplayName:  ovhtypes.TfStringValue{StringValue: displayName},
 		PowerState:   vpsTfStringPtr(nil),
@@ -95,6 +98,31 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+// vpsIamFromV0 is the iam object of the former state, with the types of the
+// new schema; null if the former state has none.
+func vpsIamFromV0(diags *diag.Diagnostics, iam types.Object) types.Object {
+	if iam.IsNull() || iam.IsUnknown() {
+		return types.ObjectNull(vpsIamAttrTypes())
+	}
+	str := func(name string) ovhtypes.TfStringValue {
+		value, _ := iam.Attributes()[name].(types.String)
+		if value.IsUnknown() {
+			value = types.StringNull()
+		}
+		return ovhtypes.TfStringValue{StringValue: value}
+	}
+	tags, ok := iam.Attributes()["tags"].(types.Map)
+	if !ok || tags.IsNull() || tags.IsUnknown() {
+		tags = types.MapNull(types.StringType)
+	}
+	return vpsObject(diags, vpsIamAttrTypes(), map[string]attr.Value{
+		"id":           str("id"),
+		"urn":          str("urn"),
+		"display_name": str("display_name"),
+		"tags":         tags,
+	})
 }
 
 // vpsV0PlanString is the string attribute name of a plan of the former state,
