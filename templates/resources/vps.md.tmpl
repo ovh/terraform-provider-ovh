@@ -14,7 +14,7 @@ The attributes at the root hold the settings you requested for the VPS, and `cur
 
 -> **NOTE** Creating this resource places an order, which is billed. To order a product through Terraform, your account needs a default payment method. You can define it in the [OVHcloud Control Panel](https://www.ovh.com/manager/#/dedicated/billing/payment/method) or with the [/me/payment/method](https://api.ovh.com/console/#/me/payment/method~GET) API endpoint.
 
--> **NOTE** This resource is created through the OVHcloud order workflow and deleted through the termination workflow. If your consumer key has restricted access rules, it must allow the routes listed in [Consumer key access rules for resources that place orders](../guides/order_consumer_key_access_rules), in addition to `/vps/*`, `GET /me`, `GET /order/catalog/public/vps`, `GET /v2/location` and, to import a VPS, `GET /services` and `GET /services/*`.
+-> **NOTE** This resource is created through the OVHcloud order workflow and deleted through the termination workflow. If your consumer key has restricted access rules, it must allow the routes listed in [Consumer key access rules for resources that place orders](../guides/order_consumer_key_access_rules), in addition to `/vps/*`, `GET /me`, `GET /order/catalog/public/vps`, `GET /location` and, to import a VPS, `GET /services` and `GET /services/*`. Access rules do not include the API version: the rule `GET /location` allows `GET /v2/location`.
 
 ~> **WARNING** `BANK_ACCOUNT` is not supported anymore, please update your default payment method to `SEPA_DIRECT_DEBIT`.
 
@@ -91,7 +91,7 @@ A VPS deleted outside Terraform is removed from the state: the next `terraform a
 
 Reading a VPS whose service is expired fails, and the VPS stays in the state, so that Terraform does not order a new one. Renew the VPS, or remove it from the state with `terraform state rm`.
 
-Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, the read emits a warning that gives the reason, and `current_state.location.region` is null.
+Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, the read emits a warning that gives the reason, and `current_state.location.region` is null. To allow it, add the access rule `GET /location` to your consumer key.
 
 ## Deleting a VPS
 
