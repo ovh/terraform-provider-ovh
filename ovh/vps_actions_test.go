@@ -118,6 +118,34 @@ func (a *vpsTestAPI) lagState(lag int) func() string {
 	}
 }
 
+// The 403 of API v1 that tell a VPS run by OpenStack is busy.
+var (
+	vpsTestRunningTasks = vpsTestStatus{code: http.StatusForbidden, message: "Action not available while there are running tasks on the VPS"}
+	vpsTestInRescue     = vpsTestStatus{code: http.StatusForbidden, message: "Action not available for VPS in netboot mode rescue"}
+	vpsTestDisabled     = vpsTestStatus{code: http.StatusForbidden, message: "Action temporarily disabled for this VPS"}
+)
+
+// refuse makes request (one of serveActions) answer refusals in turn, each
+// recorded in actions, then answer as before.
+func (a *vpsTestAPI) refuse(actions *vpsTestActions, request string, refusals ...vpsTestStatus) {
+	a.mu.Lock()
+	next := a.handlers[request]
+	a.mu.Unlock()
+	var mu sync.Mutex
+	calls := 0
+	a.handle(request, func(body []byte) any {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n <= len(refusals) {
+			actions.add(request, body)
+			return refusals[n-1]
+		}
+		return next(body)
+	})
+}
+
 // get returns the response stored under path, nil when there is none.
 func (a *vpsTestAPI) get(path string) any {
 	a.mu.Lock()
@@ -196,47 +224,57 @@ func TestVPSPostActionRetriesConflict(t *testing.T) {
 	})
 
 	// API v1 also answers 403 while another task runs on the VPS, as after the
-	// change of the netboot mode.
-	t.Run("running tasks then task", func(t *testing.T) {
-		api := newVPSTestAPI()
-		calls := 0
-		api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
-			calls++
-			if calls == 1 {
-				return vpsTestStatus{code: http.StatusForbidden, message: "Action not available while there are running tasks on the VPS"}
-			}
-			return map[string]any{"id": 42, "type": "rebootVm", "state": "todo"}
-		})
-		config := vpsTestClient(t, api)
+	// change of the netboot mode, or while it is backed up.
+	for name, refusal := range map[string]vpsTestStatus{
+		"running tasks then task": vpsTestRunningTasks,
+		"backuping then task":     {code: http.StatusForbidden, message: "Action not available while VPS is backuping"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newVPSTestAPI()
+			calls := 0
+			api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
+				calls++
+				if calls == 1 {
+					return refusal
+				}
+				return map[string]any{"id": 42, "type": "rebootVm", "state": "todo"}
+			})
+			config := vpsTestClient(t, api)
 
-		task, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
-		if err != nil {
-			t.Fatalf("unexpected error: %s", err)
-		}
-		if got := api.count("POST " + vpsTestBase + "/reboot"); got != 2 {
-			t.Errorf("got %d calls, want 2", got)
-		}
-		if task.Id != 42 {
-			t.Errorf("got task %+v", *task)
-		}
-	})
+			task, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			if got := api.count("POST " + vpsTestBase + "/reboot"); got != 2 {
+				t.Errorf("got %d calls, want 2", got)
+			}
+			if task.Id != 42 {
+				t.Errorf("got task %+v", *task)
+			}
+		})
+	}
 
 	// Any other 403 is an error at once.
-	t.Run("forbidden", func(t *testing.T) {
-		api := newVPSTestAPI()
-		api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
-			return vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}
-		})
-		config := vpsTestClient(t, api)
+	for name, message := range map[string]string{
+		"not granted":          "This call has not been granted",
+		"temporarily disabled": "Action temporarily disabled for this VPS",
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newVPSTestAPI()
+			api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
+				return vpsTestStatus{code: http.StatusForbidden, message: message}
+			})
+			config := vpsTestClient(t, api)
 
-		_, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
-		if err == nil || !strings.Contains(err.Error(), "403") {
-			t.Fatalf("got error %v, want one with 403", err)
-		}
-		if got := api.count("POST " + vpsTestBase + "/reboot"); got != 1 {
-			t.Errorf("got %d calls, want 1", got)
-		}
-	})
+			_, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
+			if err == nil || !strings.Contains(err.Error(), "403") {
+				t.Fatalf("got error %v, want one with 403", err)
+			}
+			if got := api.count("POST " + vpsTestBase + "/reboot"); got != 1 {
+				t.Errorf("got %d calls, want 1", got)
+			}
+		})
+	}
 
 	t.Run("other error", func(t *testing.T) {
 		api := newVPSTestAPI()
@@ -445,6 +483,91 @@ func TestVPSSetPowerState(t *testing.T) {
 			t.Errorf("got requests %q, want %q", got, want)
 		}
 	})
+}
+
+// On a VPS run by OpenStack, the change of the netboot mode boots the VPS on
+// the rescue system, or back on its disk, and API v1 refuses the actions with
+// 403 while the VPS runs on the rescue system or leaves it.
+func TestVPSSetPowerStateOpenStack(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, netboot, target string
+		action                       string
+		refusals                     []vpsTestStatus
+		want                         []string
+		wantErr                      bool
+	}{
+		{
+			name: "running to RESCUE", state: "running", netboot: "local", target: "RESCUE",
+			action: "/reboot", refusals: []vpsTestStatus{vpsTestInRescue},
+			want: []string{`PUT {"netbootMode":"rescue"}`, "POST /reboot"},
+		},
+		{
+			name: "stopped to RESCUE", state: "stopped", netboot: "local", target: "RESCUE",
+			action: "/start", refusals: []vpsTestStatus{vpsTestRunningTasks, vpsTestInRescue},
+			want: []string{`PUT {"netbootMode":"rescue"}`, "POST /start", "POST /start"},
+		},
+		{
+			name: "rescued to ACTIVE", state: "rescued", netboot: "rescue", target: "ACTIVE",
+			action: "/reboot", refusals: []vpsTestStatus{vpsTestInRescue},
+			want: []string{`PUT {"netbootMode":"local"}`, "POST /reboot", "POST /reboot"},
+		},
+		{
+			name: "rescued to SHUTOFF", state: "rescued", netboot: "rescue", target: "SHUTOFF",
+			action: "/stop", refusals: []vpsTestStatus{vpsTestInRescue},
+			want: []string{`PUT {"netbootMode":"local"}`, "POST /stop", "POST /stop"},
+		},
+		{
+			name: "actions disabled", state: "running", netboot: "local", target: "SHUTOFF",
+			action: "/stop", refusals: []vpsTestStatus{vpsTestDisabled},
+			want: []string{"POST /stop"}, wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newVPSTestAPI()
+			api.set(vpsTestBase, map[string]any{"name": vpsTestId, "displayName": "web-01", "state": tc.state, "netbootMode": tc.netboot})
+			actions := api.serveActions()
+			// The change of the netboot mode boots the VPS on the rescue system,
+			// or back on its disk.
+			api.handle("PUT "+vpsTestBase, func(body []byte) any {
+				actions.add("PUT "+vpsTestBase, body)
+				var fields map[string]any
+				_ = json.Unmarshal(body, &fields)
+				api.change(vpsTestBase, func(vps map[string]any) {
+					maps.Copy(vps, fields)
+					vps["state"] = "running"
+					if fields["netbootMode"] == "rescue" {
+						vps["state"] = "rescued"
+					}
+				})
+				return nil
+			})
+			api.refuse(actions, "POST "+vpsTestBase+tc.action, tc.refusals...)
+			read := api.lagState(1)
+			config := vpsTestClient(t, api)
+
+			err := vpsSetPowerState(context.Background(), config.OVHClient, vpsTestId, tc.target, time.Now().Add(time.Minute))
+			switch {
+			case tc.wantErr && (err == nil || !strings.Contains(err.Error(), "403")):
+				t.Fatalf("got error %v, want one with 403", err)
+			case !tc.wantErr && err != nil:
+				t.Fatalf("unexpected error: %s", err)
+			case !tc.wantErr:
+				if _, current := vpsPowerStatesFromV1(read()); current != tc.target {
+					t.Errorf("returned while API v1 reads the state %q, want the power state %s", read(), tc.target)
+				}
+			}
+
+			var got []string
+			for _, request := range actions.list() {
+				request = strings.Replace(request, vpsTestBase, "", 1)
+				request = strings.Replace(request, "PUT  ", "PUT ", 1)
+				got = append(got, request)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got requests %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 // API v1 answers 409 while another task runs on the VPS: the change of the

@@ -101,7 +101,7 @@ A reinstallation requested when the VPS was ordered, and not done yet because th
 | `display_name` | Renames the VPS |
 | `installation.from`, `installation.ssh_key`, `installation.post_installation_script` | Reinstalls the VPS with the whole `installation`, which erases its disk |
 | `options.auto_backup.cron` | Reschedules the automated backup |
-| `power_state` | Starts or stops the VPS. `RESCUE` sets the rescue netboot mode and reboots the VPS, or starts it when stopped; leaving `RESCUE` sets the local netboot mode back |
+| `power_state` | Starts or stops the VPS. `RESCUE` sets the rescue netboot mode: API v1 then boots the VPS on the rescue system, or, on the VPS where the netboot mode only applies at the next boot, the VPS is rebooted, or started when stopped; leaving `RESCUE` sets the local netboot mode back |
 
 The changes are applied in this order: name, reinstallation, automated backup schedule, power state. Each one is waited for before the next one, for at most `timeouts.update` (60 minutes by default). While another task runs on the VPS, the call is tried again until the timeout.
 

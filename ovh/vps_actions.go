@@ -34,33 +34,46 @@ type vpsV1Power struct {
 	NetbootMode string `json:"netbootMode"` // local or rescue
 }
 
+// vpsForbidden tells whether err is a 403 of API v1 whose message contains
+// part, case ignored.
+func vpsForbidden(err error, part string) bool {
+	var apiErr *ovh.APIError
+	return errors.As(err, &apiErr) && apiErr.Code == http.StatusForbidden &&
+		strings.Contains(strings.ToLower(apiErr.Message), part)
+}
+
 // vpsTaskRunning tells whether err is the answer of API v1 while another task
 // runs on the VPS: 409, or 403 "Action not available while there are running
-// tasks on the VPS". Any other 403, such as a call the key is not granted, is
-// not.
+// tasks on the VPS" or "Action not available while VPS is backuping". Any
+// other 403, such as "Action temporarily disabled for this VPS" or a call the
+// key is not granted, is not.
 func vpsTaskRunning(err error) bool {
-	var apiErr *ovh.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	switch apiErr.Code {
-	case http.StatusConflict:
-		return true
-	case http.StatusForbidden:
-		return strings.Contains(strings.ToLower(apiErr.Message), "running tasks")
-	}
-	return false
+	return vpsAPIStatus(err) == http.StatusConflict ||
+		vpsForbidden(err, "running tasks") || vpsForbidden(err, "is backuping")
+}
+
+// vpsInRescue tells whether err is the answer of API v1 to an action (reboot,
+// start, stop) on a VPS booted on the rescue system by OpenStack: 403 "Action
+// not available for VPS in netboot mode rescue". API v1 also answers it while
+// the VPS leaves the rescue system.
+func vpsInRescue(err error) bool {
+	return vpsForbidden(err, "netboot mode rescue")
 }
 
 // vpsCallRetryingConflict calls call, a call to an API v1 route of a VPS,
 // until API v1 no longer answers that another task runs on the VPS
-// (vpsTaskRunning): 409, or 403 "Action not available while there are running
-// tasks on the VPS". The call is tried again every vpsPollInterval until
-// deadline.
+// (vpsTaskRunning). See vpsCallRetrying.
 func vpsCallRetryingConflict(ctx context.Context, deadline time.Time, call func() error) error {
+	return vpsCallRetrying(ctx, deadline, vpsTaskRunning, call)
+}
+
+// vpsCallRetrying calls call, a call to an API v1 route of a VPS, until it
+// answers an error retryable does not accept. The call is tried again every
+// vpsPollInterval until deadline.
+func vpsCallRetrying(ctx context.Context, deadline time.Time, retryable func(error) bool, call func() error) error {
 	for {
 		err := call()
-		if !vpsTaskRunning(err) {
+		if err == nil || !retryable(err) {
 			return err
 		}
 		if time.Now().Add(vpsPollInterval).After(deadline) {
@@ -77,10 +90,16 @@ func vpsCallRetryingConflict(ctx context.Context, deadline time.Time, call func(
 
 // vpsPostAction calls POST endpoint with body (none when nil) and returns the
 // task it starts, trying again while another task runs on the VPS
-// (vpsCallRetryingConflict).
+// (vpsTaskRunning).
 func vpsPostAction(ctx context.Context, client *ovhwrap.Client, endpoint string, body any, deadline time.Time) (*vpsV1Task, error) {
+	return vpsPostActionRetrying(ctx, client, endpoint, body, deadline, vpsTaskRunning)
+}
+
+// vpsPostActionRetrying is vpsPostAction, trying again on the errors retryable
+// accepts (vpsCallRetrying).
+func vpsPostActionRetrying(ctx context.Context, client *ovhwrap.Client, endpoint string, body any, deadline time.Time, retryable func(error) bool) (*vpsV1Task, error) {
 	var task vpsV1Task
-	err := vpsCallRetryingConflict(ctx, deadline, func() error {
+	err := vpsCallRetrying(ctx, deadline, retryable, func() error {
 		task = vpsV1Task{}
 		return client.PostWithContext(ctx, endpoint, body, &task)
 	})
@@ -222,11 +241,27 @@ func vpsAvailableImages(ctx context.Context, client *ovhwrap.Client, id string) 
 // or RESCUE) and waits until deadline for each task it starts, then, when it
 // started one, for API v1 to read the target state (vpsWaitPowerState).
 //
-// API v1 boots a VPS on the rescue system through its netboot mode, which only
-// applies at the next boot: a VPS whose netboot mode changes, or that runs on
-// another system than the target one, is rebooted, or started when stopped. A
-// VPS stopped for SHUTOFF gets the local netboot mode back, so that it next
-// starts on its disk.
+// API v1 boots a VPS on the rescue system through its netboot mode, with two
+// kinds of VPS that no field of API v1 tells apart:
+//   - on the former VPS, the netboot mode only applies at the next boot;
+//   - on the VPS run by OpenStack, the change of the netboot mode is itself a
+//     task that boots the VPS on the rescue system (rescue), even when it is
+//     stopped, or back on its disk (unrescue). While the VPS runs on the
+//     rescue system or leaves it, API v1 refuses its actions with 403
+//     "Action not available for VPS in netboot mode rescue" (vpsInRescue).
+//
+// One way serves both: a VPS whose netboot mode changes, or that runs on
+// another system than the target one, is rebooted, or started when stopped.
+// For RESCUE, the refusal of this action tells that the VPS already runs on
+// the rescue system. For another target, the action is tried again until the
+// VPS has left it, like while another task runs: a VPS run by OpenStack that
+// leaves RESCUE for ACTIVE is thus rebooted once more than it needs, which is
+// accepted since the two kinds cannot be told apart. A VPS stopped for SHUTOFF
+// gets the local netboot mode back, so that it next starts on its disk.
+//
+// On the VPS run by OpenStack, API v1 reads the state and the netboot mode from
+// a cache of up to 3 minutes, which only its actions refresh: hence the wait
+// for API v1 to read the target state.
 func vpsSetPowerState(ctx context.Context, client *ovhwrap.Client, id, target string, deadline time.Time) error {
 	netboot := "local"
 	switch target {
@@ -272,8 +307,18 @@ func vpsSetPowerState(ctx context.Context, client *ovhwrap.Client, id, target st
 		return nil
 	}
 
-	task, err := vpsPostAction(ctx, client, base+"/"+action, nil, deadline)
-	if err != nil {
+	retryable := vpsTaskRunning
+	if target != "RESCUE" {
+		retryable = func(err error) bool { return vpsTaskRunning(err) || vpsInRescue(err) }
+	}
+	task, err := vpsPostActionRetrying(ctx, client, base+"/"+action, nil, deadline, retryable)
+	switch {
+	case target == "RESCUE" && vpsInRescue(err):
+		// Booted on the rescue system by the change of the netboot mode: no
+		// action to wait for.
+		log.Printf("[INFO] VPS %s runs on the rescue system: %s", id, err)
+		return vpsWaitPowerState(ctx, client, id, target, deadline)
+	case err != nil:
 		return err
 	}
 	if err := vpsWaitTask(ctx, client, id, task, deadline); err != nil {
