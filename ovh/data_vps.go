@@ -57,6 +57,6 @@ func (d *vpsDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 		return
 	}
 
-	data.MergeWith(ctx, srv)
+	data.MergeWith(srv)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

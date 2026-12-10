@@ -44,6 +44,7 @@ Read-Only:
 
 - `current_state` (Attributes) Current state of the VPS, read-only (see [below for nested schema](#nestedatt--vps--current_state))
 - `display_name` (String) Name you gave to the VPS
+- `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--vps--iam))
 - `id` (String) Identifier of the VPS, equal to its service name
 - `installation` (Attributes) Installation you requested (see [below for nested schema](#nestedatt--vps--installation))
 - `location` (Attributes) Location of the VPS (see [below for nested schema](#nestedatt--vps--location))
@@ -145,12 +146,23 @@ Read-Only:
 
 
 
+<a id="nestedatt--vps--iam"></a>
+### Nested Schema for `vps.iam`
+
+Read-Only:
+
+- `display_name` (String) Resource display name
+- `id` (String) Unique identifier of the resource
+- `tags` (Map of String) Resource tags. Tags that were internally computed are prefixed with ovh:
+- `urn` (String) Unique resource name used in policies
+
+
 <a id="nestedatt--vps--installation"></a>
 ### Nested Schema for `vps.installation`
 
 Read-Only:
 
-- `from` (Attributes) Source the VPS is installed from. Until the VPS API v2 is available, image_id and image_name are both set from the image installed on the VPS, which current_state.installation.from holds (see [below for nested schema](#nestedatt--vps--installation--from))
+- `from` (Attributes) Source you requested to install the VPS from. Until the VPS API v2 is available, its fields are null, because the API keeps no request: current_state.installation.from holds the image installed on the VPS (see [below for nested schema](#nestedatt--vps--installation--from))
 
 <a id="nestedatt--vps--installation--from"></a>
 ### Nested Schema for `vps.installation.from`
@@ -191,3 +203,7 @@ The VPS are sorted by `id`.
 A VPS whose service is expired is left out of the list, with a warning that names it.
 
 Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
+
+When the datacenter of a VPS matches no known region, its `location.region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.
+
+Each VPS is read in full, which costs at least five API calls per VPS, more when it has options. The VPS are read eight at a time, so reading the list of an account with many VPS takes longer than listing their ids.

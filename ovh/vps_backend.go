@@ -16,6 +16,7 @@ import (
 	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"golang.org/x/sync/errgroup"
 )
 
 // vpsBackend reads VPS as the types of the API v2 contract, whatever API
@@ -40,7 +41,7 @@ var vpsLocationCaches sync.Map // *ovhwrap.Client -> *vpsLocationCache
 
 // vpsLocationCache caches the answer of GET /v2/location: the locations, or a
 // refusal (vpsLocationsDenied), which a key whose access rules do not allow the
-// call gets for the whole run, so that it is called once, not once per VPS.
+// call gets for the whole run, so that it is called once, not once per read.
 // Any other failure is not kept: the next call tries again.
 type vpsLocationCache struct {
 	mu        sync.Mutex
@@ -49,19 +50,34 @@ type vpsLocationCache struct {
 	err       error
 }
 
+// get returns the locations, or the refusal as err. Any other failure is
+// returned as err too, and is not kept.
 func (c *vpsLocationCache) get(ctx context.Context, client *ovhwrap.Client) ([]vpsLocation, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.fetched {
-		return c.locations, c.err
+	fetched, locations, err := c.fetched, c.locations, c.err
+	c.mu.Unlock()
+	if fetched {
+		return locations, err
 	}
-	locations, err := helpers.GetAllPagesV2[vpsLocation](ctx, client, "/v2/location")
+
+	// The lock is not held during the call: reads that start together may
+	// each call it, and the first answer kept wins.
+	locations, err = helpers.GetAllPagesV2[vpsLocation](ctx, client, "/v2/location")
 	if err != nil && !vpsLocationsDenied(err) {
+		// GetAllPagesV2 names the route in the errors it wraps, not in the
+		// errors of the API.
+		if vpsAPIStatus(err) != 0 {
+			err = fmt.Errorf("calling GET /v2/location: %w", err)
+		}
 		return nil, err
 	}
-	c.locations, c.err, c.fetched = locations, err, true
-	return locations, err
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.fetched {
+		c.locations, c.err, c.fetched = locations, err, true
+	}
+	return c.locations, c.err
 }
 
 // vpsLocationsDenied tells whether GET /v2/location failed because the
@@ -91,13 +107,23 @@ type vpsV1Backend struct {
 
 // vpsV1 is the part of GET /vps/{serviceName} read by vpsV1Backend.
 type vpsV1 struct {
-	DisplayName string `json:"displayName"`
-	State       string `json:"state"`
-	Vcore       int64  `json:"vcore"`
-	MemoryLimit int64  `json:"memoryLimit"`
+	Iam         *vpsV1Iam `json:"iam"`
+	DisplayName string    `json:"displayName"`
+	State       string    `json:"state"`
+	Vcore       int64     `json:"vcore"`
+	MemoryLimit int64     `json:"memoryLimit"`
 	Model       struct {
 		Disk int64 `json:"disk"`
 	} `json:"model"`
+}
+
+// vpsV1Iam is the part of the iam object of GET /vps/{serviceName} read by
+// vpsV1Backend.
+type vpsV1Iam struct {
+	Id          string            `json:"id"`
+	Urn         string            `json:"urn"`
+	DisplayName *string           `json:"displayName"`
+	Tags        map[string]string `json:"tags"`
 }
 
 // vpsV1Image is GET /vps/{serviceName}/images/current.
@@ -110,6 +136,14 @@ type vpsV1Image struct {
 // vpsV1Backend.
 type vpsV1Datacenter struct {
 	Name string `json:"name"`
+}
+
+// vpsV1Locations is the answer of GET /v2/location for the reads of a Get or
+// a List: the locations, or denied, the refusal when the credentials are not
+// allowed to call it.
+type vpsV1Locations struct {
+	list   []vpsLocation
+	denied error
 }
 
 // vpsV1AutomatedBackup is the part of GET /vps/{serviceName}/automatedBackup
@@ -145,13 +179,24 @@ func (b *vpsV1Backend) Get(ctx context.Context, id string) (*VPSAPIServer, diag.
 
 // List reads every VPS GET /vps returns, vpsV1ListParallelism at once, and
 // returns them sorted by id, whatever the order of the API. A VPS deleted
-// meanwhile is left out; an expired one too, with a warning.
+// meanwhile is left out; an expired one too, with a warning. The first other
+// failure stops the reads still running and fails the list.
 func (b *vpsV1Backend) List(ctx context.Context) ([]VPSAPIServer, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
 	var ids []string
 	if err := b.client.GetWithContext(ctx, "/vps", &ids); err != nil {
 		diags.AddError("Error calling GET /vps", err.Error())
+		return nil, diags
+	}
+	if len(ids) == 0 {
+		return []VPSAPIServer{}, diags
+	}
+
+	// Read once for every VPS, before any of them.
+	locations, err := b.loadLocations(ctx)
+	if err != nil {
+		diags.AddError("Error reading the regions of the VPS", err.Error())
 		return nil, diags
 	}
 
@@ -161,19 +206,32 @@ func (b *vpsV1Backend) List(ctx context.Context) ([]VPSAPIServer, diag.Diagnosti
 		err   error
 	}
 	results := make([]result, len(ids))
-	slots := make(chan struct{}, vpsV1ListParallelism)
-	var wg sync.WaitGroup
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(vpsV1ListParallelism)
 	for i, id := range ids {
-		slots <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() { <-slots }()
-			srv, readDiags, err := b.read(ctx, id)
+		g.Go(func() error {
+			// Another read failed, or the run is canceled: the list fails
+			// anyway.
+			if err := gctx.Err(); err != nil {
+				return err
+			}
+			srv, readDiags, err := b.readWithLocations(gctx, id, locations)
 			results[i] = result{srv: srv, diags: readDiags, err: err}
-		}()
+			if err != nil && !errors.Is(err, errVPSNotFound) && vpsAPIStatus(err) != vpsV1StatusExpired {
+				return &vpsReadError{id: id, err: err}
+			}
+			return nil
+		})
 	}
-	wg.Wait()
+	if err := g.Wait(); err != nil {
+		var readErr *vpsReadError
+		if errors.As(err, &readErr) {
+			diags.AddError(fmt.Sprintf("Error reading VPS %s", readErr.id), readErr.err.Error())
+		} else {
+			diags.AddError("Error reading the VPS", err.Error())
+		}
+		return nil, diags
+	}
 
 	servers := make([]VPSAPIServer, 0, len(ids))
 	for i, id := range ids {
@@ -184,23 +242,51 @@ func (b *vpsV1Backend) List(ctx context.Context) ([]VPSAPIServer, diag.Diagnosti
 			servers = append(servers, *srv)
 		case errors.Is(err, errVPSNotFound):
 			// Deleted between GET /vps and its own GET.
-		case vpsAPIStatus(err) == vpsV1StatusExpired:
+		default:
+			// Expired, the only other failure left by the reads.
 			diags.AddWarning(
 				fmt.Sprintf("VPS %s is expired", id),
 				fmt.Sprintf("It is left out of the list: %s", err),
 			)
-		default:
-			diags.AddError(fmt.Sprintf("Error reading VPS %s", id), err.Error())
-			return nil, diags
 		}
 	}
 	slices.SortFunc(servers, func(a, b VPSAPIServer) int { return cmp.Compare(a.Id, b.Id) })
 	return servers, diags
 }
 
-// read reads one VPS. The diagnostics only hold warnings; err is the first
-// failure, wrapping errVPSNotFound when GET /vps/{serviceName} answers 404.
+// vpsReadError is the failure of the read of one VPS of a List.
+type vpsReadError struct {
+	id  string
+	err error
+}
+
+func (e *vpsReadError) Error() string { return fmt.Sprintf("reading VPS %s: %s", e.id, e.err) }
+
+func (e *vpsReadError) Unwrap() error { return e.err }
+
+// loadLocations returns the answer of GET /v2/location. A refusal is no
+// error: the reads leave the region empty with a warning.
+func (b *vpsV1Backend) loadLocations(ctx context.Context) (vpsV1Locations, error) {
+	list, err := b.locations.get(ctx, b.client)
+	if err != nil && !vpsLocationsDenied(err) {
+		return vpsV1Locations{}, err
+	}
+	return vpsV1Locations{list: list, denied: err}, nil
+}
+
+// read reads one VPS, after GET /v2/location. The diagnostics only hold
+// warnings; err is the first failure, wrapping errVPSNotFound when
+// GET /vps/{serviceName} answers 404.
 func (b *vpsV1Backend) read(ctx context.Context, id string) (*VPSAPIServer, diag.Diagnostics, error) {
+	locations, err := b.loadLocations(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b.readWithLocations(ctx, id, locations)
+}
+
+// readWithLocations is read with the answer of GET /v2/location already read.
+func (b *vpsV1Backend) readWithLocations(ctx context.Context, id string, locations vpsV1Locations) (*VPSAPIServer, diag.Diagnostics, error) {
 	var diags diag.Diagnostics
 	base := "/vps/" + url.PathEscape(id)
 
@@ -222,7 +308,7 @@ func (b *vpsV1Backend) read(ctx context.Context, id string) (*VPSAPIServer, diag
 		return nil, diags, err
 	}
 
-	region, regionDiags, err := b.region(ctx, id, base)
+	region, regionDiags, err := b.region(ctx, id, base, locations)
 	diags.Append(regionDiags...)
 	if err != nil {
 		return nil, diags, err
@@ -236,7 +322,8 @@ func (b *vpsV1Backend) read(ctx context.Context, id string) (*VPSAPIServer, diag
 	targetPowerState, currentPowerState := vpsPowerStatesFromV1(vps.State)
 
 	return &VPSAPIServer{
-		Id: id,
+		Id:  id,
+		Iam: vpsIamFromV1(vps.Iam),
 		TargetSpec: VPSAPIReadTargetSpec{
 			DisplayName:  vps.DisplayName,
 			PowerState:   targetPowerState,
@@ -304,8 +391,8 @@ func (b *vpsV1Backend) ipAddresses(ctx context.Context, base string) ([]VPSAPIIP
 // region returns the region of the VPS, nil with a warning when the
 // credentials are not allowed to call GET /v2/location (such as a key whose
 // access rules only allow GET /vps/*) or when the datacenter code matches no
-// region. Any other failure of GET /v2/location is an error.
-func (b *vpsV1Backend) region(ctx context.Context, id, base string) (*string, diag.Diagnostics, error) {
+// region.
+func (b *vpsV1Backend) region(ctx context.Context, id, base string, locations vpsV1Locations) (*string, diag.Diagnostics, error) {
 	var diags diag.Diagnostics
 
 	var datacenter vpsV1Datacenter
@@ -314,20 +401,16 @@ func (b *vpsV1Backend) region(ctx context.Context, id, base string) (*string, di
 		return nil, diags, fmt.Errorf("calling GET %s: %w", endpoint, err)
 	}
 
-	locations, err := b.locations.get(ctx, b.client)
-	if err != nil {
-		if !vpsLocationsDenied(err) {
-			return nil, diags, fmt.Errorf("calling GET /v2/location: %w", err)
-		}
+	if locations.denied != nil {
 		// The same for every VPS, so that the diagnostics of a list hold it once.
 		diags.AddWarning(
 			"Cannot read the region of the VPS",
-			fmt.Sprintf("Your credentials are not allowed to call GET /v2/location (%s): the region of the VPS is left empty. To read it, allow the access rule GET /location: access rules do not include the API version.", err),
+			fmt.Sprintf("Your credentials are not allowed to call GET /v2/location (%s): the region of the VPS is left empty. To read it, allow the access rule GET /location: access rules do not include the API version.", locations.denied),
 		)
 		return nil, diags, nil
 	}
 
-	region, ok := vpsRegionFromDatacenterCode(datacenter.Name, locations)
+	region, ok := vpsRegionFromDatacenterCode(datacenter.Name, locations.list)
 	if !ok {
 		diags.AddWarning(
 			fmt.Sprintf("Unknown region for VPS %s", id),
@@ -341,9 +424,8 @@ func (b *vpsV1Backend) region(ctx context.Context, id, base string) (*string, di
 // options returns the options of the VPS, and the automated backup schedule
 // of its target specification (nil when there is none).
 //
-// GET /option only lists the active options (manager/l1/cloud/VPSOption.pm:66
-// keeps the ones whose ginapi state is "active"): a terminated option is never
-// listed, so being listed means being subscribed.
+// GET /vps/{serviceName}/option only lists the active options: a terminated
+// option is not listed, so being listed means being subscribed.
 func (b *vpsV1Backend) options(ctx context.Context, base string) (VPSAPIOptions, *VPSAPIAutoBackup, error) {
 	var names []string
 	endpoint := base + "/option"
@@ -430,6 +512,19 @@ func (b *vpsV1Backend) additionalDiskSize(ctx context.Context, base string) (*in
 		}
 	}
 	return nil, nil
+}
+
+// vpsIamFromV1 returns the IAM metadata of a VPS, nil when API v1 serves none.
+func vpsIamFromV1(iam *vpsV1Iam) *VPSAPIIam {
+	if iam == nil {
+		return nil
+	}
+	return &VPSAPIIam{
+		Id:          iam.Id,
+		Urn:         iam.Urn,
+		DisplayName: iam.DisplayName,
+		Tags:        iam.Tags,
+	}
 }
 
 // vpsNonEmpty returns nil for an empty string, a pointer to it otherwise.

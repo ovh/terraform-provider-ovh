@@ -1,8 +1,6 @@
 package ovh
 
 import (
-	"context"
-
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -12,10 +10,11 @@ import (
 
 // VPSDataModel is a VPS as the ovh_vps data source and the elements of the
 // ovh_vpss data source expose it: the target specification of the API v2
-// contract (vps.server.ReadTargetSpec) flat at the root, plus location.region,
-// and the current state nested in current_state.
+// contract (vps.server.ReadTargetSpec) flat at the root, plus location.region
+// and the IAM metadata, and the current state nested in current_state.
 type VPSDataModel struct {
 	Id           ovhtypes.TfStringValue `tfsdk:"id"`
+	Iam          types.Object           `tfsdk:"iam"`
 	DisplayName  ovhtypes.TfStringValue `tfsdk:"display_name"`
 	PowerState   ovhtypes.TfStringValue `tfsdk:"power_state"`
 	Location     types.Object           `tfsdk:"location"`
@@ -37,12 +36,17 @@ const (
 	vpsDescLocation            = "Location of the VPS"
 	vpsDescRegion              = "OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region"
 	vpsDescInstallation        = "Installation you requested"
-	vpsDescInstallationFrom    = "Source the VPS is installed from. Until the VPS API v2 is available, image_id and image_name are both set from the image installed on the VPS, which current_state.installation.from holds"
+	vpsDescInstallationFrom    = "Source you requested to install the VPS from. Until the VPS API v2 is available, its fields are null, because the API keeps no request: current_state.installation.from holds the image installed on the VPS"
 	vpsDescImageId             = "Fixed image build"
 	vpsDescImageName           = "Image name, such as \"Debian 12\". It follows the latest build: a new build does not reinstall the VPS"
 	vpsDescOptions             = "Settings you requested for the options of the VPS, matching current_state.options"
 	vpsDescAutoBackup          = "Schedule of the automated backup you requested. Null when you did not request one"
 	vpsDescAutoBackupCron      = "Daily schedule of the automated backup, as a cron expression \"M H * * *\" in UTC, such as \"0 2 * * *\" for 2:00 AM UTC"
+	vpsDescIam                 = "IAM resource metadata"
+	vpsDescIamId               = "Unique identifier of the resource"
+	vpsDescIamUrn              = "Unique resource name used in policies"
+	vpsDescIamDisplayName      = "Resource display name"
+	vpsDescIamTags             = "Resource tags. Tags that were internally computed are prefixed with ovh:"
 	vpsDescCurrentState        = "Current state of the VPS, read-only"
 	vpsDescCsDisplayName       = "Name of the VPS"
 	vpsDescCsPowerState        = "Observed power state of the VPS: ACTIVE, RESCUE, SHUTOFF, or UNKNOWN when it cannot be read"
@@ -79,7 +83,13 @@ func vpsDataSourceAttributes(idRequired bool) map[string]schema.Attribute {
 	}
 
 	return map[string]schema.Attribute{
-		"id":           id,
+		"id": id,
+		"iam": schema.SingleNestedAttribute{Computed: true, Description: vpsDescIam, MarkdownDescription: vpsDescIam, Attributes: map[string]schema.Attribute{
+			"id":           vpsStringAttribute(vpsDescIamId),
+			"urn":          vpsStringAttribute(vpsDescIamUrn),
+			"display_name": vpsStringAttribute(vpsDescIamDisplayName),
+			"tags":         schema.MapAttribute{ElementType: types.StringType, Computed: true, Description: vpsDescIamTags, MarkdownDescription: vpsDescIamTags},
+		}},
 		"display_name": vpsStringAttribute(vpsDescDisplayName),
 		"power_state":  vpsStringAttribute(vpsDescPowerState),
 		"location": schema.SingleNestedAttribute{Computed: true, Description: vpsDescLocation, MarkdownDescription: vpsDescLocation, Attributes: map[string]schema.Attribute{
@@ -156,12 +166,22 @@ func vpsBoolAttribute(description string) schema.BoolAttribute {
 func vpsDataAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":            ovhtypes.TfStringType{},
+		"iam":           types.ObjectType{AttrTypes: vpsIamAttrTypes()},
 		"display_name":  ovhtypes.TfStringType{},
 		"power_state":   ovhtypes.TfStringType{},
 		"location":      types.ObjectType{AttrTypes: vpsLocationAttrTypes()},
 		"installation":  types.ObjectType{AttrTypes: vpsInstallationAttrTypes()},
 		"options":       types.ObjectType{AttrTypes: vpsOptionsAttrTypes()},
 		"current_state": types.ObjectType{AttrTypes: vpsCurrentStateAttrTypes()},
+	}
+}
+
+func vpsIamAttrTypes() map[string]attr.Type {
+	return map[string]attr.Type{
+		"id":           ovhtypes.TfStringType{},
+		"urn":          ovhtypes.TfStringType{},
+		"display_name": ovhtypes.TfStringType{},
+		"tags":         types.MapType{ElemType: types.StringType},
 	}
 }
 
@@ -243,11 +263,16 @@ func vpsCurrentStateAttrTypes() map[string]attr.Type {
 }
 
 // MergeWith sets the model from a VPS read through the backend.
-func (m *VPSDataModel) MergeWith(ctx context.Context, srv *VPSAPIServer) {
+func (m *VPSDataModel) MergeWith(srv *VPSAPIServer) {
 	m.Id = tfStr(srv.Id)
+	m.Iam = vpsIamObject(srv.Iam)
 	m.DisplayName = tfStr(srv.TargetSpec.DisplayName)
 	m.PowerState = vpsTfStringPtr(srv.TargetSpec.PowerState)
-	m.Installation = vpsInstallationObject(srv.TargetSpec.Installation.From)
+	// API v1 keeps no request: the backend sets the target source to the
+	// image installed on the VPS, which current_state holds. The fields stay
+	// null until API v2 serves VPS, then they come from
+	// srv.TargetSpec.Installation.From.
+	m.Installation = vpsInstallationObject(VPSAPIInstallationFrom{})
 
 	m.Options = types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
 		"auto_backup": types.ObjectNull(vpsAutoBackupAttrTypes()),
@@ -308,13 +333,14 @@ func (m *VPSDataModel) MergeWith(ctx context.Context, srv *VPSAPIServer) {
 
 // newVPSsDataModel builds the ovh_vpss model from the VPS read through the
 // backend.
-func newVPSsDataModel(ctx context.Context, servers []VPSAPIServer) VPSsDataModel {
+func newVPSsDataModel(servers []VPSAPIServer) VPSsDataModel {
 	elements := make([]attr.Value, 0, len(servers))
 	for i := range servers {
 		var m VPSDataModel
-		m.MergeWith(ctx, &servers[i])
+		m.MergeWith(&servers[i])
 		elements = append(elements, types.ObjectValueMust(vpsDataAttrTypes(), map[string]attr.Value{
 			"id":            m.Id,
+			"iam":           m.Iam,
 			"display_name":  m.DisplayName,
 			"power_state":   m.PowerState,
 			"location":      m.Location,
@@ -332,6 +358,26 @@ func vpsInstallationObject(from VPSAPIInstallationFrom) basetypes.ObjectValue {
 			"image_id":   vpsTfStringPtr(from.ImageId),
 			"image_name": vpsTfStringPtr(from.ImageName),
 		}),
+	})
+}
+
+func vpsIamObject(iam *VPSAPIIam) basetypes.ObjectValue {
+	if iam == nil {
+		return types.ObjectNull(vpsIamAttrTypes())
+	}
+	tags := types.MapNull(types.StringType)
+	if iam.Tags != nil {
+		values := make(map[string]attr.Value, len(iam.Tags))
+		for key, value := range iam.Tags {
+			values[key] = types.StringValue(value)
+		}
+		tags = types.MapValueMust(types.StringType, values)
+	}
+	return types.ObjectValueMust(vpsIamAttrTypes(), map[string]attr.Value{
+		"id":           tfStr(iam.Id),
+		"urn":          tfStr(iam.Urn),
+		"display_name": vpsTfStringPtr(iam.DisplayName),
+		"tags":         tags,
 	})
 }
 

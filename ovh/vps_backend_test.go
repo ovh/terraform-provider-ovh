@@ -67,6 +67,13 @@ func (a *vpsTestAPI) addVPS(id, displayName string) {
 		"vcore":       4,
 		"memoryLimit": 8192,
 		"model":       map[string]any{"name": "vps-2025-model3", "disk": 160, "memory": 8192, "vcore": 4},
+		"iam": map[string]any{
+			"id":          "5f3e6a2c-1b4d-4e8f-9a7b-2c3d4e5f6a7b",
+			"urn":         "urn:v1:eu:resource:vps:" + id,
+			"displayName": displayName,
+			"state":       "OK",
+			"tags":        map[string]string{"ovh:environment": "production"},
+		},
 	}
 	a.responses[base+"/images/current"] = map[string]any{"id": "3c1e5a4e-8d55-4f39-9b5c-9d9c3a1b2c3d", "name": "Debian 12"}
 	a.responses[base+"/ips"] = []string{"51.75.1.2", "2001:41d0::1"}
@@ -178,6 +185,10 @@ func TestVPSV1BackendGet(t *testing.T) {
 	}
 	if srv.Id != vpsTestId {
 		t.Errorf("Id = %q, want %q", srv.Id, vpsTestId)
+	}
+	if srv.Iam == nil || srv.Iam.Urn != "urn:v1:eu:resource:vps:"+vpsTestId || srv.Iam.Id != "5f3e6a2c-1b4d-4e8f-9a7b-2c3d4e5f6a7b" ||
+		srv.Iam.DisplayName == nil || *srv.Iam.DisplayName != "web-01" || srv.Iam.Tags["ovh:environment"] != "production" {
+		t.Errorf("Iam = %+v, want the iam object of GET /vps/{serviceName}", srv.Iam)
 	}
 	if srv.TargetSpec.DisplayName != "web-01" {
 		t.Errorf("TargetSpec.DisplayName = %q, want %q", srv.TargetSpec.DisplayName, "web-01")
@@ -357,6 +368,59 @@ func TestVPSV1BackendGetLocationsError(t *testing.T) {
 	srv, _ := vpsTestGet(t, backend)
 	if srv.CurrentState.Location.Region == nil || *srv.CurrentState.Location.Region != "eu-west-gra" {
 		t.Errorf("CurrentState.Location.Region = %v, want eu-west-gra", srv.CurrentState.Location.Region)
+	}
+}
+
+func TestVPSV1BackendListLocationsError(t *testing.T) {
+	api := vpsTestListAPI()
+	api.set("/v2/location", vpsTestStatus{code: http.StatusInternalServerError, message: "Internal server error"})
+	servers, diags := api.backend(t).List(context.Background())
+
+	if !diags.HasError() {
+		t.Fatalf("expected an error, got %v", vpsTestIds(servers))
+	}
+	// Read once, before any VPS: the list stops there.
+	if n := api.count("GET /v2/location"); n != 1 {
+		t.Errorf("GET /v2/location called %d times, want 1", n)
+	}
+	for _, id := range []string{"vps-aaaaaaaa.vps.ovh.net", "vps-bbbbbbbb.vps.ovh.net", "vps-cccccccc.vps.ovh.net"} {
+		if n := api.count("GET /1.0/vps/" + id); n != 0 {
+			t.Errorf("GET /vps/%s called %d times after GET /v2/location failed", id, n)
+		}
+	}
+	detail := diags.Errors()[0].Detail()
+	if !strings.Contains(detail, "/v2/location") || strings.Count(detail, "/v2/location") != 1 {
+		t.Errorf("error detail %q should name GET /v2/location once", detail)
+	}
+}
+
+func TestVPSV1BackendListStopsAtFirstError(t *testing.T) {
+	api := newVPSTestAPI()
+	ids := make([]string, 0, 20)
+	for i := range 20 {
+		id := fmt.Sprintf("vps-%08d.vps.ovh.net", i)
+		api.addVPS(id, id)
+		api.delays["/1.0/vps/"+id] = 50 * time.Millisecond
+		ids = append(ids, id)
+	}
+	api.set("/1.0/vps", ids)
+	api.delays["/1.0/vps/"+ids[0]] = 0
+	api.set("/1.0/vps/"+ids[0], vpsTestStatus{code: http.StatusInternalServerError, message: "Failed to fetch sub object"})
+	servers, diags := api.backend(t).List(context.Background())
+
+	if !diags.HasError() {
+		t.Fatalf("expected an error, got %v", vpsTestIds(servers))
+	}
+	if text := diags.Errors()[0].Summary(); !strings.Contains(text, ids[0]) {
+		t.Errorf("error %q does not cite %s", text, ids[0])
+	}
+	// The reads not started when the first one fails are not started.
+	started := 0
+	for _, id := range ids {
+		started += api.count("GET /1.0/vps/" + id)
+	}
+	if started > vpsV1ListParallelism {
+		t.Errorf("%d VPS read after the first failure, want at most %d", started, vpsV1ListParallelism)
 	}
 }
 

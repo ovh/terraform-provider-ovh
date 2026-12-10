@@ -32,7 +32,7 @@ Data sources keep nothing in the state between two runs: once the configuration 
 | `zone` | `current_state.location.region` |
 | `netbootmode` | Removed. A VPS in rescue mode reads `current_state.power_state = "RESCUE"` |
 | `model.name`, `model.offer`, `model.version` | Removed. `current_state.model` now holds the hardware of the VPS: `vcpus`, `ram` and `disk` |
-| `urn` | Removed |
+| `urn` | `iam.urn` |
 | `type` | Removed |
 | `cluster` | Removed |
 | `keymap` | Removed |
@@ -50,7 +50,9 @@ The values of `state` map to `current_state.power_state` as follows:
 
 Reading the region calls `GET /v2/location`, which the previous version did not call. When your credentials are not allowed to call it, for instance a consumer key whose access rules only allow `GET /vps/*`, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
-The new data source also exposes attributes that had no equivalent: `installation.from` and `current_state.installation.from` (the image of the VPS), `current_state.model.disk`, `options.auto_backup` and `current_state.options` (automated backup, snapshot and additional disk options).
+The data source reads the VPS through several routes under `/vps/{serviceName}`, some of which the previous version did not call: your consumer key needs the access rule `GET /vps/*`.
+
+The new data source also exposes attributes that had no equivalent: `current_state.installation.from` (the image installed on the VPS), `current_state.model.disk`, `options.auto_backup`, `current_state.options` (automated backup, snapshot and additional disk options), and `iam` (`id`, `urn`, `display_name` and `tags` of the VPS in IAM). `installation.from` holds the source you requested to install the VPS from: until the VPS API v2 is available, the API keeps no such request and its fields are null, so read the image of the VPS from `current_state.installation.from`.
 
 Before:
 
@@ -93,6 +95,8 @@ output "vps_region" {
 Each element of `vps` now carries the attributes of the `ovh_vps` data source, so reading the details of every VPS no longer needs one `ovh_vps` data source per VPS.
 
 `vps` is sorted by `id`, as `result` was. A VPS whose service is expired is left out of the list, with a warning that names it.
+
+The previous version only called `GET /vps`. The new one also reads each VPS: your consumer key needs the access rules `GET /vps` and `GET /vps/*`, and `GET /location` to read the regions. Each VPS is read in full, which costs at least five API calls per VPS, more when it has options. The VPS are read eight at a time, so reading the list of an account with many VPS takes longer than listing their ids.
 
 Before:
 

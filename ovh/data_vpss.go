@@ -58,6 +58,6 @@ func (d *vpssDataSource) Read(ctx context.Context, req datasource.ReadRequest, r
 		return
 	}
 
-	data := newVPSsDataModel(ctx, servers)
+	data := newVPSsDataModel(servers)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

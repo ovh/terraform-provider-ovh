@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Types of the API v2 contract of a VPS (public-schemas-v2,
-// vps/models/objects/vps.server.*.json), JSON in camelCase.
+// Types of the API v2 contract of a VPS, the vps.server.* models of API v2,
+// JSON in camelCase.
 //
 // Only the fields API v1 can serve are present: the v2 envelope
 // (resourceStatus, checksum, createdAt, updatedAt), backupId and sshKey are
@@ -15,9 +15,19 @@ import (
 
 // VPSAPIServer is vps.server.Server.
 type VPSAPIServer struct {
-	Id           string               `json:"id"`
+	Id string `json:"id"`
+	// Iam is nil when the API serves no IAM metadata.
+	Iam          *VPSAPIIam           `json:"iam"`
 	TargetSpec   VPSAPIReadTargetSpec `json:"targetSpec"`
 	CurrentState *VPSAPICurrentState  `json:"currentState"`
+}
+
+// VPSAPIIam is the part of iam.ResourceMetadata that API v1 serves too.
+type VPSAPIIam struct {
+	Id          string            `json:"id"`
+	Urn         string            `json:"urn"`
+	DisplayName *string           `json:"displayName"`
+	Tags        map[string]string `json:"tags"`
 }
 
 // VPSAPIReadTargetSpec is vps.server.ReadTargetSpec.

@@ -6,7 +6,7 @@ subcategory : "VPS"
 
 Use this data source to retrieve information about a VPS.
 
-The attributes at the root hold the settings you requested for the VPS, and `current_state` holds what the VPS currently runs.
+The attributes at the root hold the settings you requested for the VPS, and `current_state` holds what the VPS currently runs. Until the VPS API v2 is available, the API keeps no request for the installation: the fields of `installation.from` are null, and `current_state.installation.from` holds the image installed on the VPS.
 
 -> **NOTE** The schema of this data source changed in version 3.0.0 of the provider. See the [VPS migration guide](../guides/vps_migration) to update a configuration written for a previous version.
 
@@ -37,6 +37,7 @@ output "vps_ipv4" {
 
 - `current_state` (Attributes) Current state of the VPS, read-only (see [below for nested schema](#nestedatt--current_state))
 - `display_name` (String) Name you gave to the VPS
+- `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--iam))
 - `installation` (Attributes) Installation you requested (see [below for nested schema](#nestedatt--installation))
 - `location` (Attributes) Location of the VPS (see [below for nested schema](#nestedatt--location))
 - `options` (Attributes) Settings you requested for the options of the VPS, matching current_state.options (see [below for nested schema](#nestedatt--options))
@@ -137,12 +138,23 @@ Read-Only:
 
 
 
+<a id="nestedatt--iam"></a>
+### Nested Schema for `iam`
+
+Read-Only:
+
+- `display_name` (String) Resource display name
+- `id` (String) Unique identifier of the resource
+- `tags` (Map of String) Resource tags. Tags that were internally computed are prefixed with ovh:
+- `urn` (String) Unique resource name used in policies
+
+
 <a id="nestedatt--installation"></a>
 ### Nested Schema for `installation`
 
 Read-Only:
 
-- `from` (Attributes) Source the VPS is installed from. Until the VPS API v2 is available, image_id and image_name are both set from the image installed on the VPS, which current_state.installation.from holds (see [below for nested schema](#nestedatt--installation--from))
+- `from` (Attributes) Source you requested to install the VPS from. Until the VPS API v2 is available, its fields are null, because the API keeps no request: current_state.installation.from holds the image installed on the VPS (see [below for nested schema](#nestedatt--installation--from))
 
 <a id="nestedatt--installation--from"></a>
 ### Nested Schema for `installation.from`

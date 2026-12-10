@@ -12,10 +12,7 @@ func TestAccVPSDataSource_basic(t *testing.T) {
 	vps := os.Getenv("OVH_VPS")
 
 	resource.Test(t, resource.TestCase{
-		PreCheck: func() {
-			testAccPreCheckCredentials(t)
-			checkEnvOrSkip(t, "OVH_VPS")
-		},
+		PreCheck:                 func() { testAccPreCheckVPS(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{

@@ -20,10 +20,17 @@ func vpsTestServer() *VPSAPIServer {
 	region := "eu-west-gra"
 	cron := "0 3 * * *"
 	rotation := int64(7)
+	displayName := "web-01"
 	from := VPSAPIInstallationFrom{ImageId: &imageId, ImageName: &imageName}
 
 	return &VPSAPIServer{
 		Id: vpsTestId,
+		Iam: &VPSAPIIam{
+			Id:          "5f3e6a2c-1b4d-4e8f-9a7b-2c3d4e5f6a7b",
+			Urn:         "urn:v1:eu:resource:vps:" + vpsTestId,
+			DisplayName: &displayName,
+			Tags:        map[string]string{"ovh:environment": "production"},
+		},
 		TargetSpec: VPSAPIReadTargetSpec{
 			DisplayName:  "web-01",
 			PowerState:   &active,
@@ -75,7 +82,7 @@ func vpsTestString(t *testing.T, value attr.Value) string {
 
 func TestVPSDataModelMergeWith(t *testing.T) {
 	var m VPSDataModel
-	m.MergeWith(context.Background(), vpsTestServer())
+	m.MergeWith(vpsTestServer())
 
 	if got := m.Id.ValueString(); got != vpsTestId {
 		t.Errorf("id = %q, want %q", got, vpsTestId)
@@ -89,8 +96,23 @@ func TestVPSDataModelMergeWith(t *testing.T) {
 	if got := vpsTestString(t, vpsTestAttr(t, m.Location, "region")); got != "eu-west-gra" {
 		t.Errorf("location.region = %q, want eu-west-gra", got)
 	}
-	if got := vpsTestString(t, vpsTestAttr(t, m.Installation, "from", "image_name")); got != "Debian 12" {
-		t.Errorf("installation.from.image_name = %q, want Debian 12", got)
+	// API v1 keeps no request: the image is only in current_state.
+	for _, name := range []string{"image_id", "image_name"} {
+		if value := vpsTestAttr(t, m.Installation, "from", name); !value.IsNull() {
+			t.Errorf("installation.from.%s = %v, want null", name, value)
+		}
+	}
+	if got := vpsTestString(t, vpsTestAttr(t, m.CurrentState, "installation", "from", "image_name")); got != "Debian 12" {
+		t.Errorf("current_state.installation.from.image_name = %q, want Debian 12", got)
+	}
+	if got := vpsTestString(t, vpsTestAttr(t, m.Iam, "urn")); got != "urn:v1:eu:resource:vps:"+vpsTestId {
+		t.Errorf("iam.urn = %q, want urn:v1:eu:resource:vps:%s", got, vpsTestId)
+	}
+	if got := vpsTestString(t, vpsTestAttr(t, m.Iam, "display_name")); got != "web-01" {
+		t.Errorf("iam.display_name = %q, want web-01", got)
+	}
+	if tags := vpsTestAttr(t, m.Iam, "tags").(types.Map).Elements(); len(tags) != 1 {
+		t.Errorf("iam.tags = %v, want 1 tag", tags)
 	}
 	if got := vpsTestString(t, vpsTestAttr(t, m.Options, "auto_backup", "cron")); got != "0 3 * * *" {
 		t.Errorf("options.auto_backup.cron = %q, want 0 3 * * *", got)
@@ -133,9 +155,10 @@ func TestVPSDataModelMergeWithUnknownValues(t *testing.T) {
 	srv.CurrentState.PowerState = "UNKNOWN"
 	srv.CurrentState.Installation.From = VPSAPIInstallationFrom{}
 	srv.CurrentState.Location.Region = nil
+	srv.Iam = nil
 
 	var m VPSDataModel
-	m.MergeWith(context.Background(), srv)
+	m.MergeWith(srv)
 
 	if !m.PowerState.IsNull() {
 		t.Errorf("power_state = %q, want null", m.PowerState.ValueString())
@@ -145,6 +168,9 @@ func TestVPSDataModelMergeWithUnknownValues(t *testing.T) {
 	}
 	if name := vpsTestAttr(t, m.Installation, "from", "image_name"); !name.IsNull() {
 		t.Errorf("installation.from.image_name = %v, want null", name)
+	}
+	if !m.Iam.IsNull() {
+		t.Errorf("iam = %v, want null", m.Iam)
 	}
 	if autoBackup := vpsTestAttr(t, m.Options, "auto_backup"); !autoBackup.IsNull() {
 		t.Errorf("options.auto_backup = %v, want null", autoBackup)
@@ -159,7 +185,7 @@ func TestVPSDataModelMergeWithNilCurrentState(t *testing.T) {
 	srv.CurrentState = nil
 
 	var m VPSDataModel
-	m.MergeWith(context.Background(), srv)
+	m.MergeWith(srv)
 
 	if !m.CurrentState.IsNull() {
 		t.Errorf("current_state = %v, want null", m.CurrentState)
@@ -197,13 +223,13 @@ func vpsTestSetState(t *testing.T, d datasource.DataSource, value any) {
 
 func TestVPSDataSourceSchemaMatchesModel(t *testing.T) {
 	var m VPSDataModel
-	m.MergeWith(context.Background(), vpsTestServer())
+	m.MergeWith(vpsTestServer())
 	vpsTestSetState(t, NewVPSDataSource(), &m)
 
 	srv := vpsTestServer()
 	srv.CurrentState = nil
 	var empty VPSDataModel
-	empty.MergeWith(context.Background(), srv)
+	empty.MergeWith(srv)
 	vpsTestSetState(t, NewVPSDataSource(), &empty)
 }
 
@@ -212,13 +238,13 @@ func TestVPSsDataSourceSchemaMatchesModel(t *testing.T) {
 	second.Id = "vps-5e6f7a8b.vps.ovh.net"
 	second.CurrentState = nil
 
-	m := newVPSsDataModel(context.Background(), []VPSAPIServer{*vpsTestServer(), *second})
+	m := newVPSsDataModel([]VPSAPIServer{*vpsTestServer(), *second})
 	if n := len(m.Vps.Elements()); n != 2 {
 		t.Fatalf("vps has %d elements, want 2", n)
 	}
 	vpsTestSetState(t, NewVPSsDataSource(), &m)
 
-	empty := newVPSsDataModel(context.Background(), nil)
+	empty := newVPSsDataModel(nil)
 	if empty.Vps.IsNull() || len(empty.Vps.Elements()) != 0 {
 		t.Errorf("vps = %v, want an empty list", empty.Vps)
 	}
