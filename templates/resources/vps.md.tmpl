@@ -105,6 +105,8 @@ A reinstallation requested when the VPS was ordered, and not done yet because th
 
 The changes are applied in this order: name, reinstallation, automated backup schedule, power state. Each one is waited for before the next one, for at most `timeouts.update` (60 minutes by default). While another task runs on the VPS, the call is tried again until the timeout.
 
+A change of `power_state` is waited for until API v1 reads the requested power state, which can take a few minutes after the end of its task. If the timeout passes first, the error tells the state API v1 still reads, and the next `terraform plan` shows the change again.
+
 ~> **WARNING** Changing `installation.from`, `installation.ssh_key` or `installation.post_installation_script` reinstalls the VPS, which erases its disk. `terraform plan` warns `This apply reinstalls VPS …, which erases its disk`. A reinstallation starts the VPS: `power_state` is applied again after it.
 
 When `installation` depends on values known only at apply time, such as a key another resource generates, `terraform plan` warns `This apply may reinstall VPS …, which erases its disk`, and plans unknown the image attribute your configuration leaves out.

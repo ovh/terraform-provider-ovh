@@ -197,7 +197,8 @@ func vpsAvailableImages(ctx context.Context, client *ovhwrap.Client, id string) 
 }
 
 // vpsSetPowerState brings VPS id to the power state target (ACTIVE, SHUTOFF
-// or RESCUE) and waits until deadline for each task it starts.
+// or RESCUE) and waits until deadline for each task it starts, then, when it
+// started one, for API v1 to read the target state (vpsWaitPowerState).
 //
 // API v1 boots a VPS on the rescue system through its netboot mode, which only
 // applies at the next boot: a VPS whose netboot mode changes, or that runs on
@@ -253,5 +254,57 @@ func vpsSetPowerState(ctx context.Context, client *ovhwrap.Client, id, target st
 	if err != nil {
 		return err
 	}
-	return vpsWaitTask(ctx, client, id, task, deadline)
+	if err := vpsWaitTask(ctx, client, id, task, deadline); err != nil {
+		return err
+	}
+	return vpsWaitPowerState(ctx, client, id, target, deadline)
+}
+
+// vpsWaitPowerState waits until deadline for GET /vps/{serviceName} to read
+// VPS id in the power state target, as vpsPowerStatesFromV1 maps its state.
+// The state API v1 reads lags behind the tasks: after a stop task is done, it
+// can read "running" for more than a minute. A failure to read the VPS keeps
+// the wait going. When deadline passes first, the error tells the state API v1
+// still reads.
+func vpsWaitPowerState(ctx context.Context, client *ovhwrap.Client, id, target string, deadline time.Time) error {
+	endpoint := "/vps/" + url.PathEscape(id)
+	var (
+		mu   sync.Mutex
+		last string // The state API v1 read last, empty before the first read.
+	)
+	conf := &retry.StateChangeConf{
+		Pending: []string{"pending"},
+		Target:  []string{"reached"},
+		Refresh: func() (any, string, error) {
+			var vps vpsV1Power
+			if err := client.GetWithContext(ctx, endpoint, &vps); err != nil {
+				log.Printf("[WARN] VPS %s: calling GET %s: %s", id, endpoint, err)
+				return vps, "pending", nil
+			}
+			mu.Lock()
+			last = vps.State
+			mu.Unlock()
+			if _, current := vpsPowerStatesFromV1(vps.State); current == target {
+				return vps, "reached", nil
+			}
+			return vps, "pending", nil
+		},
+		Timeout:      time.Until(deadline),
+		Delay:        vpsPollDelay,
+		PollInterval: vpsPollInterval,
+	}
+	_, err := conf.WaitForStateContext(ctx)
+	var timeout *retry.TimeoutError
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &timeout):
+		return fmt.Errorf("waiting for VPS %s to reach the power state %s: %w", id, target, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if last == "" {
+		return fmt.Errorf("VPS %s did not reach the power state %s: API v1 could not read its state", id, target)
+	}
+	return fmt.Errorf("VPS %s did not reach the power state %s: API v1 still reads its state as %q", id, target, last)
 }

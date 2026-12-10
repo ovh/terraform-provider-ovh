@@ -91,6 +91,33 @@ func (a *vpsTestAPI) serveActions() *vpsTestActions {
 	return actions
 }
 
+// lagState makes GET /vps/{sn} read the state of the VPS late, as API v1
+// does after a task: after the state changes, the next lag GET still read the
+// former one. It returns the state GET read last.
+func (a *vpsTestAPI) lagState(lag int) func() string {
+	var mu sync.Mutex
+	stored, _ := a.get(vpsTestBase).(map[string]any)
+	shown, late := fmt.Sprint(stored["state"]), 0
+	a.handle("GET "+vpsTestBase, func([]byte) any {
+		stored, _ := a.get(vpsTestBase).(map[string]any)
+		vps := maps.Clone(stored)
+		mu.Lock()
+		defer mu.Unlock()
+		if state := fmt.Sprint(vps["state"]); state == shown {
+			late = 0
+		} else if late++; late > lag {
+			shown, late = state, 0
+		}
+		vps["state"] = shown
+		return vps
+	})
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return shown
+	}
+}
+
 // get returns the response stored under path, nil when there is none.
 func (a *vpsTestAPI) get(path string) any {
 	a.mu.Lock()
@@ -315,10 +342,15 @@ func TestVPSSetPowerState(t *testing.T) {
 			api := newVPSTestAPI()
 			api.set(vpsTestBase, map[string]any{"name": vpsTestId, "displayName": "web-01", "state": tc.state, "netbootMode": tc.netboot})
 			actions := api.serveActions()
+			// The task is done two GET before API v1 reads its effect.
+			read := api.lagState(2)
 			config := vpsTestClient(t, api)
 
 			if err := vpsSetPowerState(context.Background(), config.OVHClient, vpsTestId, tc.target, time.Now().Add(time.Minute)); err != nil {
 				t.Fatalf("unexpected error: %s", err)
+			}
+			if _, current := vpsPowerStatesFromV1(read()); current != tc.target {
+				t.Errorf("returned while API v1 reads the state %q, want the power state %s", read(), tc.target)
 			}
 
 			var got []string
@@ -343,6 +375,31 @@ func TestVPSSetPowerState(t *testing.T) {
 		}
 		if got := actions.list(); len(got) != 0 {
 			t.Errorf("got requests %q, want none", got)
+		}
+	})
+
+	// The stop task is done, but API v1 still reads the VPS running at the
+	// deadline.
+	t.Run("state not reached", func(t *testing.T) {
+		api := newVPSTestAPI()
+		actions := api.serveActions()
+		api.handle("POST "+vpsTestBase+"/stop", func(body []byte) any {
+			actions.add("POST "+vpsTestBase+"/stop", body)
+			return api.serveTask(102, "stopVm", "done")
+		})
+		config := vpsTestClient(t, api)
+
+		err := vpsSetPowerState(context.Background(), config.OVHClient, vpsTestId, "SHUTOFF", time.Now().Add(200*time.Millisecond))
+		if err == nil {
+			t.Fatal("got no error while API v1 still reads the VPS running")
+		}
+		for _, want := range []string{vpsTestId, "SHUTOFF", `"running"`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not name %s", err, want)
+			}
+		}
+		if got, want := actions.list(), []string{"POST " + vpsTestBase + "/stop"}; !slices.Equal(got, want) {
+			t.Errorf("got requests %q, want %q", got, want)
 		}
 	})
 }
