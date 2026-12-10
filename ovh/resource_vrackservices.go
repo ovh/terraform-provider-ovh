@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
+	"github.com/ovh/go-ovh/ovh"
 )
 
 // vrackServicesBGPPlanCodePrefix identifies the BGP option plan codes of a vRack Services
@@ -68,9 +69,28 @@ func (d *vrackServicesResource) ImportState(ctx context.Context, req resource.Im
 }
 
 // ModifyPlan rejects a change of the subscribed BGP option: Update only orders or terminates it.
+// On destroy, it warns when service endpoints are still configured.
 func (r *vrackServicesResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	// Nothing to compare on create and destroy
-	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	// Nothing to compare on create
+	if req.State.Raw.IsNull() {
+		return
+	}
+
+	// On destroy, the service endpoints are removed before the termination (see Delete): warn about it
+	if req.Plan.Raw.IsNull() {
+		var targetSpec VrackServicesTargetSpecValue
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("target_spec"), &targetSpec)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		if count := vrackServicesServiceEndpointsCount(targetSpec); count > 0 {
+			resp.Diagnostics.AddWarning(
+				"vRack Services still has service endpoints",
+				fmt.Sprintf("The %d service endpoint(s) of this vRack Services will be removed before its termination. "+
+					"The managed services attached to them will lose their private connectivity.", count),
+			)
+		}
 		return
 	}
 
@@ -319,21 +339,12 @@ func (r *vrackServicesResource) Delete(ctx context.Context, req resource.DeleteR
 		return
 	}
 
-	// Check terminate business rules
-	services := data.TargetSpec.Services
-	if !services.IsNull() && !services.IsUnknown() && !services.ServiceRange.IsNull() && !services.ServiceRange.IsUnknown() {
-		for _, elem := range services.ServiceRange.Elements() {
-			serviceRange := elem.(TargetSpecServicesServiceRangeValue)
-			if serviceRange.ServiceEndpoints.IsNull() || serviceRange.ServiceEndpoints.IsUnknown() {
-				continue
-			}
-
-			if len(serviceRange.ServiceEndpoints.Elements()) > 0 {
-				resp.Diagnostics.AddError("failed to delete resource",
-					"every existing ServiceEndpoints must be deleted before terminate the resource")
-				return
-			}
-		}
+	// A terminated vRack Services keeps its managed services attached, and cannot be updated anymore:
+	// release them first, so they can be attached to another vRack Services.
+	endpoint := "/v2/vrackServices/resource/" + url.PathEscape(data.Id.ValueString())
+	if err := r.removeServiceEndpoints(ctx, endpoint); err != nil {
+		resp.Diagnostics.AddError("failed to remove service endpoints before termination", err.Error())
+		return
 	}
 
 	// A subscribed BGP option is terminated along with the vRack Services
@@ -341,6 +352,47 @@ func (r *vrackServicesResource) Delete(ctx context.Context, req resource.DeleteR
 		resp.Diagnostics.AddError("failed to delete resource", err.Error())
 		return
 	}
+}
+
+// removeServiceEndpoints removes every service endpoint of the remote vRack Services, keeping the rest
+// of its target specification. It relies on the remote target specification, not on the Terraform
+// state, so that service endpoints added outside Terraform are removed as well.
+//   - Nothing is sent when the vRack Services does not exist anymore or has no service endpoint.
+func (r *vrackServicesResource) removeServiceEndpoints(ctx context.Context, endpoint string) error {
+	var remote VrackServicesModel
+	if err := r.config.OVHClient.GetWithContext(ctx, endpoint, &remote); err != nil {
+		var apiErr *ovh.APIError
+		if errors.As(err, &apiErr) && apiErr.Code == 404 {
+			return nil
+		}
+		return fmt.Errorf("calling Get %s: %w", endpoint, err)
+	}
+
+	if vrackServicesServiceEndpointsCount(remote.TargetSpec) == 0 {
+		return nil
+	}
+
+	// A new target specification is only accepted in status READY (e.g. once detached from its vRack)
+	if err := helpers.WaitForAPIv2ResourceStatusReady(ctx, r.config.OVHClient, endpoint); err != nil {
+		return fmt.Errorf("waiting for resource to be ready: %w", err)
+	}
+	if err := r.config.OVHClient.GetWithContext(ctx, endpoint, &remote); err != nil {
+		return fmt.Errorf("calling Get %s: %w", endpoint, err)
+	}
+
+	log.Printf("[DEBUG] Will remove the service endpoints of %s before its termination", remote.Id.ValueString())
+	updateData := remote.ToUpdate()
+	serviceRanges := withoutVrackServicesServiceEndpoints(remote.TargetSpec.Services.ServiceRange)
+	updateData.TargetSpec.Services.ServiceRange = &serviceRanges
+	if err := r.config.OVHClient.Put(endpoint, updateData, nil); err != nil {
+		return fmt.Errorf("calling Put %s: %w", endpoint, err)
+	}
+
+	if err := helpers.WaitForAPIv2ResourceStatusReady(ctx, r.config.OVHClient, endpoint); err != nil {
+		return fmt.Errorf("waiting for resource to be ready: %w", err)
+	}
+
+	return nil
 }
 
 // bgpPlanOption returns the BGP option among the given plan options, nil when absent.
@@ -555,6 +607,37 @@ func newVrackServicesServiceRangeKey(serviceRange TargetSpecServicesServiceRange
 		cidr:       serviceRange.Cidr.ValueString(),
 		subnetCidr: serviceRange.SubnetCidr.ValueString(),
 	}
+}
+
+// vrackServicesServiceEndpointsCount returns the number of service endpoints of a target specification.
+func vrackServicesServiceEndpointsCount(targetSpec VrackServicesTargetSpecValue) int {
+	if targetSpec.IsNull() || targetSpec.IsUnknown() || targetSpec.Services.IsNull() || targetSpec.Services.IsUnknown() {
+		return 0
+	}
+
+	count := 0
+	for _, serviceRange := range vrackServicesServiceRanges(targetSpec.Services.ServiceRange) {
+		if serviceRange.ServiceEndpoints.IsNull() || serviceRange.ServiceEndpoints.IsUnknown() {
+			continue
+		}
+		count += len(serviceRange.ServiceEndpoints.Elements())
+	}
+
+	return count
+}
+
+// withoutVrackServicesServiceEndpoints returns the given service ranges without any service endpoint.
+func withoutVrackServicesServiceEndpoints(serviceRanges ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]) ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue] {
+	type endpoint = TargetSpecServicesServiceRangeServiceEndpointsValue
+
+	res := vrackServicesServiceRanges(serviceRanges)
+	for idx := range res {
+		res[idx].ServiceEndpoints = ovhtypes.TfListNestedValue[endpoint]{
+			ListValue: basetypes.NewListValueMust(endpoint{}.Type(context.Background()), []attr.Value{}),
+		}
+	}
+
+	return newVrackServicesServiceRangeList(res)
 }
 
 func vrackServicesServiceRanges(serviceRanges ovhtypes.TfListNestedValue[TargetSpecServicesServiceRangeValue]) []TargetSpecServicesServiceRangeValue {

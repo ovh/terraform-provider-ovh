@@ -1419,3 +1419,324 @@ func TestVrackServicesDhcpWritableValue_marshal(t *testing.T) {
 		t.Errorf("expected %s\ngot %s", expected, payload)
 	}
 }
+
+func TestVrackServicesServiceEndpointsCount(t *testing.T) {
+	type endpoint = TargetSpecServicesServiceRangeServiceEndpointsValue
+
+	withEndpoints := func(nb int) TargetSpecServicesServiceRangeValue {
+		elems := make([]attr.Value, 0, nb)
+		for idx := 0; idx < nb; idx++ {
+			elems = append(elems, endpoint{state: attr.ValueStateKnown})
+		}
+
+		serviceRange := testServiceRange(serviceRangeCidr, cidr, TargetSpecServicesServiceRangeDhcpValue{})
+		serviceRange.ServiceEndpoints = ovhtypes.TfListNestedValue[endpoint]{
+			ListValue: basetypes.NewListValueMust(endpoint{}.Type(context.Background()), elems),
+		}
+		return serviceRange
+	}
+
+	nullEndpoints := withEndpoints(0)
+	nullEndpoints.ServiceEndpoints = ovhtypes.TfListNestedValue[endpoint]{}
+
+	tests := map[string]struct {
+		targetSpec VrackServicesTargetSpecValue
+		want       int
+	}{
+		"null target spec":         {targetSpec: VrackServicesTargetSpecValue{}, want: 0},
+		"no service range":         {targetSpec: testVrackServicesModel().TargetSpec, want: 0},
+		"service range without it": {targetSpec: testVrackServicesModel(withEndpoints(0)).TargetSpec, want: 0},
+		"null service endpoints":   {targetSpec: testVrackServicesModel(nullEndpoints).TargetSpec, want: 0},
+		"one service range":        {targetSpec: testVrackServicesModel(withEndpoints(2)).TargetSpec, want: 2},
+		"several service ranges": {
+			targetSpec: testVrackServicesModel(withEndpoints(1), withEndpoints(0), withEndpoints(2)).TargetSpec,
+			want:       3,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := vrackServicesServiceEndpointsCount(test.targetSpec); got != test.want {
+				t.Errorf("got %d service endpoints, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+// testAccCheckVrackServicesManagedServiceReleased checks that no vRack Services holds the managed service of the
+// given data source anymore. A terminated vRack Services stays listed for a while: it would keep its service endpoints.
+func testAccCheckVrackServicesManagedServiceReleased(dataSourceName string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[dataSourceName]
+		if !ok {
+			return fmt.Errorf("%s not found in the state", dataSourceName)
+		}
+		urn := rs.Primary.Attributes["iam.urn"]
+		if urn == "" {
+			return fmt.Errorf("%s has no iam.urn", dataSourceName)
+		}
+
+		var allVrackServices []VrackServicesModel
+		if err := testAccOVHClient.Get("/v2/vrackServices/resource", &allVrackServices); err != nil {
+			return fmt.Errorf("calling Get /v2/vrackServices/resource: %w", err)
+		}
+
+		for _, vrackServices := range allVrackServices {
+			if vrackServices.TargetSpec.IsNull() || vrackServices.TargetSpec.Services.IsNull() {
+				continue
+			}
+			for _, serviceRange := range vrackServicesServiceRanges(vrackServices.TargetSpec.Services.ServiceRange) {
+				if serviceRange.ServiceEndpoints.IsNull() || serviceRange.ServiceEndpoints.IsUnknown() {
+					continue
+				}
+				for _, elem := range serviceRange.ServiceEndpoints.Elements() {
+					serviceEndpoint := elem.(TargetSpecServicesServiceRangeServiceEndpointsValue)
+					if serviceEndpoint.ManagedServiceUrn.ValueString() == urn {
+						return fmt.Errorf("managed service %s is still attached to vRack Services %s", urn, vrackServices.Id.ValueString())
+					}
+				}
+			}
+		}
+
+		return nil
+	}
+}
+
+func TestWithoutVrackServicesServiceEndpoints(t *testing.T) {
+	type endpoint = TargetSpecServicesServiceRangeServiceEndpointsValue
+
+	withEndpoints := func(cidr string, dhcp TargetSpecServicesServiceRangeDhcpValue, nb int) TargetSpecServicesServiceRangeValue {
+		elems := make([]attr.Value, 0, nb)
+		for idx := 0; idx < nb; idx++ {
+			elems = append(elems, endpoint{state: attr.ValueStateKnown})
+		}
+
+		serviceRange := testServiceRange(cidr, "192.168.0.0/24", dhcp)
+		serviceRange.ServiceEndpoints = ovhtypes.TfListNestedValue[endpoint]{
+			ListValue: basetypes.NewListValueMust(endpoint{}.Type(context.Background()), elems),
+		}
+		return serviceRange
+	}
+
+	dhcp := testDhcp(ovhtypes.NewTfStringValue(netbootDisplayName), "uuid-1", netbootIP)
+	input := testVrackServicesModel(
+		withEndpoints("192.168.0.0/29", dhcp, 2),
+		withEndpoints("192.168.0.8/29", TargetSpecServicesServiceRangeDhcpValue{}, 0),
+	).TargetSpec
+
+	got := input
+	got.Services.ServiceRange = withoutVrackServicesServiceEndpoints(input.Services.ServiceRange)
+
+	if count := vrackServicesServiceEndpointsCount(got); count != 0 {
+		t.Errorf("got %d service endpoints left, want 0", count)
+	}
+	if count := vrackServicesServiceEndpointsCount(input); count != 2 {
+		t.Errorf("input modified: got %d service endpoints, want 2", count)
+	}
+
+	// The rest of the service ranges is kept
+	gotRanges := vrackServicesServiceRanges(got.Services.ServiceRange)
+	wantRanges := vrackServicesServiceRanges(input.Services.ServiceRange)
+	if len(gotRanges) != len(wantRanges) {
+		t.Fatalf("got %d service ranges, want %d", len(gotRanges), len(wantRanges))
+	}
+	for idx := range gotRanges {
+		if newVrackServicesServiceRangeKey(gotRanges[idx]) != newVrackServicesServiceRangeKey(wantRanges[idx]) {
+			t.Errorf("service range %d: got %v, want %v", idx,
+				newVrackServicesServiceRangeKey(gotRanges[idx]), newVrackServicesServiceRangeKey(wantRanges[idx]))
+		}
+		if gotRanges[idx].ServiceEndpoints.IsNull() {
+			t.Errorf("service range %d: service endpoints must be an empty list, not null", idx)
+		}
+	}
+	if got, want := testDhcpSummary(got.Services.ServiceRange), testDhcpSummary(input.Services.ServiceRange); !reflect.DeepEqual(got, want) {
+		t.Errorf("DHCP changed: got %v, want %v", got, want)
+	}
+}
+
+// TestAccResourceVrackServices_destroyWithServiceEndpoint orders a vRack Services, attaches a managed service to it,
+// then lets the test framework destroy it while the service endpoint is still configured: the service endpoint is
+// removed before the termination, which the destroy check verifies: no vRack Services holds the managed service anymore.
+func TestAccResourceVrackServices_destroyWithServiceEndpoint(t *testing.T) {
+	region := os.Getenv("OVH_VRACK_SERVICES_REGION")
+	subnetAZ := os.Getenv("OVH_VRACK_SERVICES_SUBNET_AZ")
+	vrackServiceName := os.Getenv("OVH_VRACK_SERVICE_TEST")
+	storageEfsServiceName := os.Getenv("OVH_STORAGE_EFS_SERVICE_TEST")
+
+	const resourceName = "ovh_vrackservices.tf-acc-vrackservices"
+
+	// #1 - service endpoints of the service range
+	config := func(serviceEndpoints string) string {
+		return fmt.Sprintf(testAccStorageEfsConfig, storageEfsServiceName) +
+			fmt.Sprintf(testAccVrackServicesConfig, region,
+				fmt.Sprintf(`
+						target_spec = {
+							subnets = [
+								{
+									az           = "%s"
+									cidr         = "%s"
+									display_name = "%s"
+								},
+							]
+							services = {
+								service_range = [
+									{
+										cidr              = "%s"
+										subnet_cidr       = "%s"
+										service_endpoints = [%s]
+									},
+								]
+							}
+						}
+					`, subnetAZ, cidr, subnetDisplayName, serviceRangeCidr, cidr, serviceEndpoints),
+			) +
+			fmt.Sprintf(testAccVrackVrackServicesBinding, vrackServiceName)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheckVrackServices(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckVrackServicesManagedServiceReleased("data.ovh_storage_efs.tf-acc-efs"),
+		Steps: []resource.TestStep{
+			{
+				// Step 1 - order, attached to the vRack, without service endpoint
+				Config: config(""),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "current_state.region", region),
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.services.service_range.0.service_endpoints.#", "0"),
+				),
+			},
+			{
+				// Step 2 - add a service endpoint, left in place for the destroy
+				Config: config(`
+											{
+												managed_service_urn = data.ovh_storage_efs.tf-acc-efs.iam.urn
+											}
+										`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, "current_state.configuration_status.status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.services.service_range.0.service_endpoints.#", "1"),
+					resource.TestCheckResourceAttrPair(
+						resourceName, "target_spec.services.service_range.0.service_endpoints.0.managed_service_urn",
+						"data.ovh_storage_efs.tf-acc-efs", "iam.urn",
+					),
+				),
+			},
+		},
+	})
+}
+
+// TestAccResourceVrackServices_destroyWithFullConfiguration orders a vRack Services along with its BGP option,
+// configures BGP, a service endpoint and the netboot of a dedicated server interface on the same subnet, then
+// lets the test framework destroy it as is: the service endpoint is removed before the termination, in a target
+// specification that still holds the BGP and the DHCP configurations.
+func TestAccResourceVrackServices_destroyWithFullConfiguration(t *testing.T) {
+	region := os.Getenv("OVH_VRACK_SERVICES_REGION")
+	subnetAZ := os.Getenv("OVH_VRACK_SERVICES_SUBNET_AZ")
+	vrackServiceName := os.Getenv("OVH_VRACK_SERVICE_TEST")
+	storageEfsServiceName := os.Getenv("OVH_STORAGE_EFS_SERVICE_TEST")
+	interfaceUUID := os.Getenv("OVH_VRACK_SERVICES_NETBOOT_INTERFACE_UUID_TEST")
+	infraPeers := testAccVrackServicesBGPInfraPeers(region)
+
+	const (
+		resourceName = "ovh_vrackservices.tf-acc-vrackservices"
+		targetRange  = "target_spec.services.service_range.0."
+	)
+
+	// #1 - content of the service range, after its CIDRs
+	config := func(serviceRange string) string {
+		return fmt.Sprintf(testAccStorageEfsConfig, storageEfsServiceName) +
+			fmt.Sprintf(testAccVrackServicesConfig, region,
+				testAccVrackServicesBGPPlanOption+fmt.Sprintf(`
+						target_spec = {
+							subnets = [
+								{
+									az   = "%s"
+									cidr = "%s"
+								},
+							]
+							bgp = {
+								client_asn         = %s
+								infrastructure_asn = %s
+								bgp_range = [
+									{
+										cidr                 = "%s"
+										subnet_cidr          = "%s"
+										client_peers         = ["%s"]
+										infrastructure_peers = %s
+									},
+								]
+							}
+							services = {
+								service_range = [
+									{
+										cidr        = "%s"
+										subnet_cidr = "%s"
+										%s
+									},
+								]
+							}
+						}
+					`, subnetAZ, cidr, clientASN, infrastructureASN, bgpRangeCidr, cidr, bgpClientPeer,
+					testAccHCLStringList(infraPeers), serviceRangeCidr, cidr, serviceRange),
+			) +
+			fmt.Sprintf(testAccVrackVrackServicesBinding, vrackServiceName)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccPreCheckVrackServices(t)
+			testAccPreCheckVrackServicesBGP(t)
+			testAccPreCheckVrackServicesNetboot(t)
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckVrackServicesManagedServiceReleased("data.ovh_storage_efs.tf-acc-efs"),
+		Steps: []resource.TestStep{
+			{
+				// Step 1 - order with the BGP option and its configuration, attached to the vRack
+				Config: config(`service_endpoints = []`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestMatchResourceAttr(resourceName, "current_state.bgp.id", regexp.MustCompile(`^bgp-[a-z0-9-]+$`)),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.bgp.bgp_range.#", "1"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"service_endpoints.#", "0"),
+				),
+			},
+			{
+				// Step 2 - add a service endpoint and netboot the dedicated server interface, both left in place
+				// for the destroy
+				Config: config(fmt.Sprintf(`
+										service_endpoints = [
+											{
+												managed_service_urn = data.ovh_storage_efs.tf-acc-efs.iam.urn
+											}
+										]
+										dhcp = {
+											display_name = "%s"
+											dedicated_server_interface_associations = [
+												{
+													uuid = "%s"
+													ip   = "%s"
+												},
+											]
+										}
+									`, netbootDisplayName, interfaceUUID, netbootIP)),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "resource_status", "READY"),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.bgp.bgp_range.#", "1"),
+					resource.TestCheckResourceAttr(resourceName, "target_spec.bgp.bgp_range.0.cidr", bgpRangeCidr),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"service_endpoints.#", "1"),
+					resource.TestCheckResourceAttrPair(
+						resourceName, targetRange+"service_endpoints.0.managed_service_urn",
+						"data.ovh_storage_efs.tf-acc-efs", "iam.urn",
+					),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.display_name", netbootDisplayName),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.dedicated_server_interface_associations.#", "1"),
+					resource.TestCheckResourceAttr(resourceName, targetRange+"dhcp.dedicated_server_interface_associations.0.uuid", interfaceUUID),
+				),
+			},
+		},
+	})
+}
