@@ -321,7 +321,7 @@ func TestVPSV1BackendGetLocationsForbidden(t *testing.T) {
 			if len(warnings) != 1 {
 				t.Fatalf("got %d warnings about GET /v2/location, want 1: %v", len(warnings), diags)
 			}
-			for _, want := range []string{strconv.Itoa(denied.code), denied.message} {
+			for _, want := range []string{strconv.Itoa(denied.code), denied.message, "access rule GET /location"} {
 				if !strings.Contains(warnings[0].Detail(), want) {
 					t.Errorf("warning detail %q does not contain %q", warnings[0].Detail(), want)
 				}

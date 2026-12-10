@@ -48,7 +48,7 @@ The values of `state` map to `current_state.power_state` as follows:
 | `rescued` | `RESCUE` | `RESCUE` |
 | `installing`, `rebooting`, `stopping`, `upgrading`, `maintenance` | `UNKNOWN` | null |
 
-Reading the region calls `GET /v2/location`, which the previous version did not call. When your credentials are not allowed to call it, for instance a consumer key whose access rules only allow `GET /vps/*`, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason.
+Reading the region calls `GET /v2/location`, which the previous version did not call. When your credentials are not allowed to call it, for instance a consumer key whose access rules only allow `GET /vps/*`, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
 The new data source also exposes attributes that had no equivalent: `installation.from` and `current_state.installation.from` (the image of the VPS), `current_state.model.disk`, `options.auto_backup` and `current_state.options` (automated backup, snapshot and additional disk options).
 

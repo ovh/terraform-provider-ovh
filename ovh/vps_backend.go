@@ -322,7 +322,7 @@ func (b *vpsV1Backend) region(ctx context.Context, id, base string) (*string, di
 		// The same for every VPS, so that the diagnostics of a list hold it once.
 		diags.AddWarning(
 			"Cannot read the region of the VPS",
-			fmt.Sprintf("Your credentials are not allowed to call GET /v2/location (%s): the region of the VPS is left empty. Allow GET /v2/location to read it.", err),
+			fmt.Sprintf("Your credentials are not allowed to call GET /v2/location (%s): the region of the VPS is left empty. To read it, allow the access rule GET /location: access rules do not include the API version.", err),
 		)
 		return nil, diags, nil
 	}
