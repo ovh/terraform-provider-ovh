@@ -44,12 +44,14 @@ func vpsForbidden(err error, part string) bool {
 
 // vpsTaskRunning tells whether err is the answer of API v1 while another task
 // runs on the VPS: 409, or 403 "Action not available while there are running
-// tasks on the VPS" or "Action not available while VPS is backuping". Any
-// other 403, such as "Action temporarily disabled for this VPS" or a call the
-// key is not granted, is not.
+// tasks on the VPS", "Action not available while VPS is backuping" or "There
+// is already N task(s) occuring" (sic), the answer of the creation of a task.
+// Any other 403, such as "Action temporarily disabled for this VPS", "region
+// is in maintenance" or a call the key is not granted, is not.
 func vpsTaskRunning(err error) bool {
 	return vpsAPIStatus(err) == http.StatusConflict ||
-		vpsForbidden(err, "running tasks") || vpsForbidden(err, "is backuping")
+		vpsForbidden(err, "running tasks") || vpsForbidden(err, "is backuping") ||
+		vpsForbidden(err, "task(s) occuring")
 }
 
 // vpsInRescue tells whether err is the answer of API v1 to an action (reboot,

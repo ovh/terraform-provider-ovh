@@ -122,6 +122,9 @@ func (a *vpsTestAPI) lagState(lag int) func() string {
 var (
 	vpsTestRunningTasks = vpsTestStatus{code: http.StatusForbidden, message: "Action not available while there are running tasks on the VPS"}
 	vpsTestInRescue     = vpsTestStatus{code: http.StatusForbidden, message: "Action not available for VPS in netboot mode rescue"}
+	// The answer of the creation of a task while another one runs, with the
+	// spelling of API v1.
+	vpsTestTaskOccuring = vpsTestStatus{code: http.StatusForbidden, message: "There is already 1 task(s) occuring"}
 	vpsTestDisabled     = vpsTestStatus{code: http.StatusForbidden, message: "Action temporarily disabled for this VPS"}
 )
 
@@ -228,6 +231,7 @@ func TestVPSPostActionRetriesConflict(t *testing.T) {
 	for name, refusal := range map[string]vpsTestStatus{
 		"running tasks then task": vpsTestRunningTasks,
 		"backuping then task":     {code: http.StatusForbidden, message: "Action not available while VPS is backuping"},
+		"task occuring then task": vpsTestTaskOccuring,
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := newVPSTestAPI()
@@ -256,8 +260,9 @@ func TestVPSPostActionRetriesConflict(t *testing.T) {
 
 	// Any other 403 is an error at once.
 	for name, message := range map[string]string{
-		"not granted":          "This call has not been granted",
-		"temporarily disabled": "Action temporarily disabled for this VPS",
+		"not granted":           "This call has not been granted",
+		"temporarily disabled":  "Action temporarily disabled for this VPS",
+		"region in maintenance": "region is in maintenance",
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := newVPSTestAPI()
@@ -504,6 +509,11 @@ func TestVPSSetPowerStateOpenStack(t *testing.T) {
 		{
 			name: "stopped to RESCUE", state: "stopped", netboot: "local", target: "RESCUE",
 			action: "/start", refusals: []vpsTestStatus{vpsTestRunningTasks, vpsTestInRescue},
+			want: []string{`PUT {"netbootMode":"rescue"}`, "POST /start", "POST /start"},
+		},
+		{
+			name: "stopped to RESCUE, task occuring", state: "stopped", netboot: "local", target: "RESCUE",
+			action: "/start", refusals: []vpsTestStatus{vpsTestTaskOccuring, vpsTestInRescue},
 			want: []string{`PUT {"netbootMode":"rescue"}`, "POST /start", "POST /start"},
 		},
 		{
