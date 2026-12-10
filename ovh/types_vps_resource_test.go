@@ -2,6 +2,7 @@ package ovh
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -85,13 +86,15 @@ func vpsTestSchema() schema.Schema {
 }
 
 // vpsTestPlan returns a plan of the resource schema with the given values,
-// null elsewhere.
+// null elsewhere. The values are set in the order of their paths, so that a
+// value under an object (order.options) overrides the object (order).
 func vpsTestPlan(t *testing.T, values map[string]attr.Value) tfsdk.Plan {
 	t.Helper()
 	ctx := context.Background()
 	s := vpsTestSchema()
 	plan := tfsdk.Plan{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
-	for dotted, value := range values {
+	for _, dotted := range slices.Sorted(maps.Keys(values)) {
+		value := values[dotted]
 		p := path.Empty()
 		for _, name := range strings.Split(dotted, ".") {
 			p = p.AtName(name)

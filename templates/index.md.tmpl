@@ -339,6 +339,8 @@ In order to run the Acceptance Tests for development, the following environment 
 
 * `OVH_VPS_IMAGE_NAME` - The image of the VPS that `TestAccVPSResource_order` orders, such as `Debian 12`.
 
+* `OVH_VPS_ORDER_OPTIONS` - The plan codes of the options ordered with the VPS that `TestAccVPSResource_order` orders, separated by commas: one option of each mandatory addon family of the plan, such as `option-auto-backup-2027-1-model1,option-storage-local-2027-model1` for `vps-2027-model1`.
+
 * `OVH_HOSTING_PRIVATEDATABASE_SERVICE_TEST` - Set a Webhosting database service name to test
 
 * `OVH_HOSTING_PRIVATEDATABASE_NAME_TEST` - The database name created of your service name

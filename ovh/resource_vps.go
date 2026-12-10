@@ -475,7 +475,13 @@ func (m *VPSResourceModel) orderTerms() (duration, pricingMode string) {
 // catalog of the subsidiary of the account, and returns the order of the VPS.
 // Nothing is ordered yet.
 func (r *vpsResource) orderFor(ctx context.Context, m *VPSResourceModel) (*OrderModel, diag.Diagnostics) {
-	orderable, diags := r.checkOrderable(ctx, m)
+	checked := *m
+	if checked.Order.IsUnknown() {
+		// At apply time, an unknown order is one the configuration leaves out:
+		// no option is ordered.
+		checked.Order = types.ObjectNull(vpsOrderAttrTypes())
+	}
+	orderable, diags := r.checkOrderable(ctx, &checked)
 	if diags.HasError() {
 		return nil, diags
 	}
@@ -491,25 +497,37 @@ type vpsOrderable struct {
 	options                                     []string
 }
 
-// orderOptions returns the plan codes of order.options that are known; a list
-// unknown at plan time is left to Create.
-func (m *VPSResourceModel) orderOptions() []string {
-	list, ok := vpsAttributeAt(m.Order, "options").(types.List)
-	if !ok || list.IsNull() || list.IsUnknown() {
-		return nil
+// orderOptions returns the plan codes of order.options that are known, and
+// whether all of them are: an order, a list or a plan code unknown at plan
+// time is left to Create. A null order or list holds no option.
+func (m *VPSResourceModel) orderOptions() (options []string, known bool) {
+	if m.Order.IsUnknown() {
+		return nil, false
 	}
-	var options []string
+	list, ok := vpsAttributeAt(m.Order, "options").(types.List)
+	if !ok || list.IsNull() {
+		return nil, true
+	}
+	if list.IsUnknown() {
+		return nil, false
+	}
+	known = true
 	for _, element := range list.Elements() {
-		if option, ok := element.(types.String); ok && !option.IsNull() && !option.IsUnknown() {
+		option, ok := element.(types.String)
+		switch {
+		case !ok || option.IsUnknown():
+			known = false
+		case !option.IsNull():
 			options = append(options, option.ValueString())
 		}
 	}
-	return options
+	return options, known
 }
 
 // checkOrderable checks in the order catalog of the subsidiary of the account
-// that the plan code of m can be ordered in its region with its image, without
-// ordering. ModifyPlan and Create share it.
+// that the plan code of m can be ordered in its region with its image and its
+// options, and that its options hold one of each mandatory addon family,
+// without ordering. ModifyPlan and Create share it.
 func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (*vpsOrderable, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	client := r.config.OVHClient
@@ -561,7 +579,7 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 				planCode, imageName, strings.Join(offer.Images, ", ")),
 		)
 	}
-	options := m.orderOptions()
+	options, known := m.orderOptions()
 	var unknown []string
 	for _, option := range options {
 		if !slices.Contains(offer.Options, option) {
@@ -574,6 +592,17 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 			"Option not available for this plan",
 			fmt.Sprintf("Plan %s cannot be ordered with option %s. Possible options: %s",
 				planCode, strings.Join(unknown, ", "), strings.Join(possible, ", ")),
+		)
+	}
+	// Only when all the options are known: Create checks again.
+	for _, family := range offer.Mandatory {
+		if !known || slices.ContainsFunc(family.Options, func(option string) bool { return slices.Contains(options, option) }) {
+			continue
+		}
+		diags.AddAttributeError(path.Root("order").AtName("options"),
+			"Option required for this plan",
+			fmt.Sprintf("Plan %s requires one option of family %s in order.options. Possible options: %s",
+				planCode, family.Name, strings.Join(slices.Sorted(slices.Values(family.Options)), ", ")),
 		)
 	}
 	if diags.HasError() {

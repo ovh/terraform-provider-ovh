@@ -132,7 +132,7 @@ The state of an `ovh_vps` resource is migrated automatically by the first `terra
 | `plan[0].duration`, `plan[0].pricing_mode` | `order.duration`, `order.pricing_mode` |
 | `plan[0].item_id`, `plan[0].quantity` | Removed |
 | `ovh_subsidiary` | Removed: the subsidiary of your account is used |
-| `plan_option` | `order.options`, the plan codes of the options: `plan_option[*].plan_code`. Each option is ordered once, with the duration and pricing mode of the VPS. The options of the VPS are read in `current_state.options` |
+| `plan_option` | `order.options`, the plan codes of the options: `plan_option[*].plan_code`. Each option is ordered once, with the duration and pricing mode of the VPS. It must hold one option of each mandatory addon family of the plan, such as `automatedBackup` and `storage` for the vps-2027 plans, but `os`, ordered with the image: otherwise `terraform plan` fails. The options of the VPS are read in `current_state.options` |
 | `order.order_id` | `order.order_id` |
 | `order.date`, `order.expiration_date`, `order.details` | Removed |
 | `display_name` | `display_name` for the name you requested, `current_state.display_name` for the current name |

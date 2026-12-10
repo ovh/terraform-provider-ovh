@@ -20,6 +20,11 @@ const (
 	vpsOrderConfigurationImage      = "vps_os"
 )
 
+// vpsOrderFamilyImage is the addon family of the image, mandatory in the
+// catalog. It is not checked in order.options: the cart adds the option of the
+// image from the vps_os configuration.
+const vpsOrderFamilyImage = "os"
+
 // vpsOrderCatalog is the part of GET /order/catalog/public/vps used to order a
 // VPS.
 type vpsOrderCatalog struct {
@@ -30,16 +35,28 @@ type vpsOrderCatalog struct {
 			Values []string `json:"values"`
 		} `json:"configurations"`
 		AddonFamilies []struct {
-			Addons []string `json:"addons"`
+			Name      string   `json:"name"`
+			Mandatory bool     `json:"mandatory"`
+			Addons    []string `json:"addons"`
 		} `json:"addonFamilies"`
 	} `json:"plans"`
 }
 
 // vpsOrderOffer holds the values a plan accepts in its order configurations:
-// the datacenter codes (vps_datacenter) and the image names (vps_os); and the
-// plan codes of the options it can be ordered with (its addons).
+// the datacenter codes (vps_datacenter) and the image names (vps_os); the
+// plan codes of the options it can be ordered with (its addons); and the
+// addon families it cannot be ordered without, in the order of the catalog,
+// but the family of the image (vpsOrderFamilyImage).
 type vpsOrderOffer struct {
 	Datacenters, Images, Options []string
+	Mandatory                    []vpsOrderFamily
+}
+
+// vpsOrderFamily is an addon family of a plan: its name and the plan codes of
+// its options.
+type vpsOrderFamily struct {
+	Name    string
+	Options []string
 }
 
 // vpsOrderOfferFor reads the order configurations of a VPS plan in the public
@@ -66,6 +83,9 @@ func vpsOrderOfferFor(ctx context.Context, client *ovhwrap.Client, subsidiary, p
 		}
 		for _, family := range plan.AddonFamilies {
 			offer.Options = append(offer.Options, family.Addons...)
+			if family.Mandatory && family.Name != vpsOrderFamilyImage {
+				offer.Mandatory = append(offer.Mandatory, vpsOrderFamily{Name: family.Name, Options: family.Addons})
+			}
 		}
 		return offer, nil
 	}

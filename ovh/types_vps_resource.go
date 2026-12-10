@@ -64,7 +64,7 @@ const (
 	vpsDescOrderDuration          = "Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M"
 	vpsDescOrderPricingMode       = "Pricing mode of the order. Defaults to default"
 	vpsDescOrderId                = "Identifier of the order of the VPS"
-	vpsDescOrderOptions           = "Plan codes of the options ordered with the VPS, such as the automated backup or an additional disk, from the addons of plan_code in the VPS order catalog. Only used when the VPS is ordered: the options of the VPS are read in current_state.options"
+	vpsDescOrderOptions           = "Plan codes of the options ordered with the VPS, such as the automated backup or an additional disk, from the addons of plan_code in the VPS order catalog. Holds one option of each mandatory addon family of the plan, but os, ordered with the image. Only used when the VPS is ordered: the options of the VPS are read in current_state.options"
 	vpsDescTimeouts               = "How long to wait for the VPS, as durations such as 1h30m"
 	vpsDescTimeoutCreate          = "Wait for the creation of the VPS, from the order to its delivery. Defaults to 60m"
 	vpsDescTimeoutUpdate          = "Wait for the update of the VPS. Defaults to 60m"

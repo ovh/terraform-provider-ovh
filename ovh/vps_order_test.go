@@ -41,7 +41,9 @@ var vpsTestCatalog = map[string]any{
 var vpsTestCatalogImages = []string{"AlmaLinux 9", "Debian 12", "Debian 13", "Ubuntu 24.04", "Windows Server 2025 Standard (Desktop)"}
 
 // vpsTestCatalogAddonFamilies is the addonFamilies of plan vps-2025-model1
-// (FR, 2026-11-27), the cpanel family shortened.
+// (FR, 2026-11-27), the cpanel family shortened, plus a mandatory storage
+// family as the vps-2027 plans have one. os, automatedBackup and storage are
+// mandatory.
 var vpsTestCatalogAddonFamilies = []any{
 	map[string]any{"name": "cpanel", "exclusive": true, "mandatory": false, "addons": []string{"option-cpanel-200", "option-cpanel-30"}, "default": nil},
 	map[string]any{"name": "os", "exclusive": true, "mandatory": true, "addons": []string{"option-linux", "option-windows-2025-model1"}, "default": nil},
@@ -52,7 +54,12 @@ var vpsTestCatalogAddonFamilies = []any{
 		"option-additional-disk-2025-200g", "option-additional-disk-2025-500g", "option-additional-disk-2025-50g",
 	}, "default": nil},
 	map[string]any{"name": "snapshot", "exclusive": true, "mandatory": false, "addons": []string{"option-snapshot-2025-model1"}, "default": nil},
+	map[string]any{"name": "storage", "exclusive": true, "mandatory": true, "addons": []string{"option-storage-local-2025-model1"}, "default": nil},
 }
+
+// vpsTestMandatoryOptions is one option of each mandatory family of
+// vpsTestCatalogAddonFamilies but os: the options the test orders take.
+var vpsTestMandatoryOptions = []string{"option-auto-backup-2025-1-model1", "option-storage-local-2025-model1"}
 
 // vpsTestCatalogOptions is the plan codes of vpsTestCatalogAddonFamilies, in
 // their order.
@@ -64,6 +71,7 @@ var vpsTestCatalogOptions = []string{
 	"option-additional-disk-2025-10000g", "option-additional-disk-2025-1000g", "option-additional-disk-2025-5000g", "option-additional-disk-2025-100g",
 	"option-additional-disk-2025-200g", "option-additional-disk-2025-500g", "option-additional-disk-2025-50g",
 	"option-snapshot-2025-model1",
+	"option-storage-local-2025-model1",
 }
 
 func TestVPSOrderOfferFor(t *testing.T) {
@@ -83,6 +91,15 @@ func TestVPSOrderOfferFor(t *testing.T) {
 	}
 	if !slices.Equal(offer.Options, vpsTestCatalogOptions) {
 		t.Errorf("options: got %v, want %v", offer.Options, vpsTestCatalogOptions)
+	}
+	// In the order of the catalog, without os: the cart adds its option from
+	// vps_os.
+	want := []vpsOrderFamily{
+		{Name: "automatedBackup", Options: []string{"option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1"}},
+		{Name: "storage", Options: []string{"option-storage-local-2025-model1"}},
+	}
+	if !reflect.DeepEqual(offer.Mandatory, want) {
+		t.Errorf("mandatory families: got %+v, want %+v", offer.Mandatory, want)
 	}
 }
 

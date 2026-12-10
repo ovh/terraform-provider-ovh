@@ -40,9 +40,11 @@ The attributes at the root hold the settings you requested for the VPS, and `cur
 
 `order.options` lists the plan codes of the options ordered with the VPS, among the addons of `plan_code` in the order catalog (`GET /order/catalog/public/vps`, `addonFamilies` of the plan), such as an additional disk or the snapshot option. Each option is ordered once, with the `order.duration` and `order.pricing_mode` of the VPS. `terraform plan` checks them in the catalog, and the error lists the options of the plan.
 
+Some addon families of a plan are mandatory (`mandatory` in its `addonFamilies`), such as `automatedBackup` and `storage` for the vps-2027 plans: `order.options` must hold one option of each, but `os`, whose option is ordered with the image. Otherwise `terraform plan` fails, and the error lists the options of the family.
+
 ```terraform
 resource "ovh_vps" "web" {
-  plan_code = "vps-2025-model1"
+  plan_code = "vps-2027-model1"
 
   location = {
     region = "eu-west-gra"
@@ -55,7 +57,7 @@ resource "ovh_vps" "web" {
   }
 
   order = {
-    options = ["option-snapshot-2025-model1"]
+    options = ["option-auto-backup-2027-1-model1", "option-storage-local-2027-model1"]
   }
 }
 ```
