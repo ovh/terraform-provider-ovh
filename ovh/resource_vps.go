@@ -135,6 +135,7 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 		resp.Diagnostics.AddError("Error ordering the VPS", err.Error())
 		return
 	}
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, vpsPrivateNotReadYet, []byte("true"))...)
 
 	// Saved before the delivery, so that a timeout keeps the order.
 	duration, pricingMode := data.orderTerms()
@@ -149,6 +150,26 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 	}
 
 	resp.Diagnostics.Append(vpsTellToUntaint(r.deliver(ctx, &data, &resp.State))...)
+	resp.Diagnostics.Append(vpsForgetNotReadYet(ctx, &data, resp.Private)...)
+}
+
+// vpsPrivateNotReadYet is the key of the resource private state that holds
+// []byte("true") from the order of the VPS by Create until its first read: a
+// VPS not found then is not served by API v1 yet, and is kept in the state.
+// A state migrated from the former resource, or imported, never holds it: its
+// VPS, not found, was deleted.
+const vpsPrivateNotReadYet = "not_read_yet"
+
+// vpsForgetNotReadYet removes vpsPrivateNotReadYet from private, the resource
+// private state of the framework (whose type is internal to it), once data
+// holds a read of the VPS.
+func vpsForgetNotReadYet(ctx context.Context, data *VPSResourceModel, private interface {
+	SetKey(ctx context.Context, key string, value []byte) diag.Diagnostics
+}) diag.Diagnostics {
+	if data.CurrentState.IsNull() || data.CurrentState.IsUnknown() {
+		return nil
+	}
+	return private.SetKey(ctx, vpsPrivateNotReadYet, nil)
 }
 
 // vpsTellToUntaint adds vpsDeliveryPendingHint to the errors of diags that do
@@ -188,6 +209,7 @@ func (r *vpsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		}
 		// The order was not delivered when Create gave up waiting.
 		resp.Diagnostics.Append(r.checkDelivery(ctx, &data, &resp.State)...)
+		resp.Diagnostics.Append(vpsForgetNotReadYet(ctx, &data, resp.Private)...)
 		return
 	}
 
@@ -197,8 +219,10 @@ func (r *vpsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		return
 	}
 	if !found {
-		if data.CurrentState.IsNull() && !vpsAttributeNull(data.Order, "order_id") {
-			// Ordered by Terraform and never read: API v1 does not serve it
+		notReadYet, privateDiags := req.Private.GetKey(ctx, vpsPrivateNotReadYet)
+		resp.Diagnostics.Append(privateDiags...)
+		if notReadYet != nil && !vpsAttributeNull(data.Order, "order_id") {
+			// Ordered by Create and never read: API v1 does not serve it
 			// yet. Removing it would make the next apply order a new VPS.
 			orderIdValue, _ := vpsAttributeAt(data.Order, "order_id").(types.Int64)
 			resp.Diagnostics.Append(vpsNotReadableYet(orderIdValue.ValueInt64(), data.Id.ValueString()))
@@ -208,6 +232,7 @@ func (r *vpsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(vpsForgetNotReadYet(ctx, &data, resp.Private)...)
 }
 
 // Update records the changes that leave the VPS as it is
@@ -268,7 +293,7 @@ func (r *vpsResource) Delete(ctx context.Context, req resource.DeleteRequest, re
 		return nil
 	}
 
-	if err := orderDeleteWithTimeout(r.config, data.timeout("delete", vpsDeleteTimeout), terminate, confirm); err != nil {
+	if err := orderDeleteWithTimeout(ctx, r.config, data.timeout("delete", vpsDeleteTimeout), terminate, confirm); err != nil {
 		resp.Diagnostics.AddError(fmt.Sprintf("Error terminating VPS %s", id), err.Error())
 	}
 }
@@ -306,8 +331,9 @@ func (m *VPSResourceModel) createRefusals() diag.Diagnostics {
 	if set(m.DisplayName) {
 		refuse(path.Root("display_name"), "display_name")
 	}
-	if set(vpsAttributeAt(m.Options, "auto_backup", "cron")) {
-		refuse(path.Root("options").AtName("auto_backup").AtName("cron"), "options.auto_backup.cron")
+	// Even empty: the VPS has no automated backup once delivered.
+	if set(vpsAttributeAt(m.Options, "auto_backup")) {
+		refuse(path.Root("options").AtName("auto_backup"), "options.auto_backup")
 	}
 	return diags
 }
@@ -362,7 +388,7 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 		diags.AddAttributeError(path.Root("plan_code"), "Error reading the VPS order catalog", err.Error())
 		return nil, diags
 	}
-	locations, err := vpsV1BackendOf(r.config).locations.get(ctx, client)
+	locations, err := newVPSV1Backend(r.config).locations.get(ctx, client)
 	if err != nil {
 		diags.AddError("Error reading the regions",
 			fmt.Sprintf("Ordering a VPS calls GET /v2/location to find the datacenter of its region: %s", err))
@@ -532,7 +558,7 @@ func vpsNotReadableYet(orderID int64, id string) diag.Diagnostic {
 // when the VPS no longer exists.
 func (r *vpsResource) refresh(ctx context.Context, data *VPSResourceModel) (found bool, diags diag.Diagnostics) {
 	id := data.Id.ValueString()
-	srv, readDiags, err := vpsV1BackendOf(r.config).read(ctx, id)
+	srv, readDiags, err := newVPSV1Backend(r.config).read(ctx, id)
 	diags.Append(readDiags...)
 	switch {
 	case errors.Is(err, errVPSNotFound):
@@ -691,12 +717,6 @@ func vpsResolveUnknowns(raw, prior tftypes.Value) (tftypes.Value, error) {
 		}
 		return tftypes.NewValue(value.Type(), nil), nil
 	})
-}
-
-// vpsV1BackendOf returns the API v1 backend: the resource tells a VPS not
-// found from an expired one, which the vpsBackend interface does not.
-func vpsV1BackendOf(config *Config) *vpsV1Backend {
-	return newVPSBackend(config).(*vpsV1Backend)
 }
 
 // vpsBillingOf returns the billing of the VPS: its plan code, and the duration

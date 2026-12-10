@@ -95,13 +95,49 @@ func vpsTestFullState(t *testing.T, overrides map[string]attr.Value) tfsdk.State
 	return tfsdk.State{Schema: plan.Schema, Raw: plan.Raw}
 }
 
-// vpsTestRead runs the Read of the resource on the state.
-func vpsTestRead(t *testing.T, api *vpsTestAPI, state tfsdk.State) *resource.ReadResponse {
+// vpsTestRead runs the Read of the resource on the state, with a private state
+// holding privateKeys. As the framework does, the request and the response
+// share the private state.
+func vpsTestRead(t *testing.T, api *vpsTestAPI, state tfsdk.State, privateKeys ...string) *resource.ReadResponse {
 	t.Helper()
 	r := &vpsResource{config: api.config(t)}
-	resp := &resource.ReadResponse{State: tfsdk.State{Schema: state.Schema, Raw: state.Raw.Copy()}}
-	r.Read(context.Background(), resource.ReadRequest{State: state}, resp)
+	req := resource.ReadRequest{State: state}
+	vpsTestNewPrivate(t, &req.Private, privateKeys...)
+	resp := &resource.ReadResponse{State: tfsdk.State{Schema: state.Schema, Raw: state.Raw.Copy()}, Private: req.Private}
+	r.Read(context.Background(), req, resp)
 	return resp
+}
+
+// vpsTestNewPrivate sets *field, a resource private state of the framework
+// (whose type is internal to it), to a new one holding keys, each set to
+// []byte("true").
+func vpsTestNewPrivate(t *testing.T, field any, keys ...string) {
+	t.Helper()
+	v := reflect.ValueOf(field).Elem()
+	v.Set(reflect.New(v.Type().Elem()))
+	private := v.Interface().(interface {
+		SetKey(context.Context, string, []byte) diag.Diagnostics
+	})
+	for _, key := range keys {
+		if diags := private.SetKey(context.Background(), key, []byte("true")); diags.HasError() {
+			t.Fatalf("setting the private state: %v", diags)
+		}
+	}
+}
+
+// vpsTestPrivateGetter is a resource private state of the framework.
+type vpsTestPrivateGetter interface {
+	GetKey(context.Context, string) ([]byte, diag.Diagnostics)
+}
+
+// vpsTestHasKey tells whether a private state holds key.
+func vpsTestHasKey(t *testing.T, private vpsTestPrivateGetter, key string) bool {
+	t.Helper()
+	value, diags := private.GetKey(context.Background(), key)
+	if diags.HasError() {
+		t.Fatalf("reading the private state: %v", diags)
+	}
+	return value != nil
 }
 
 // vpsTestValue returns the value of a state at a dotted path, as a string:
@@ -181,8 +217,7 @@ func TestVPSResourceReadImport(t *testing.T) {
 		"current_state": "<null>",
 	})
 
-	resp := &resource.ReadResponse{State: tfsdk.State{Schema: s, Raw: imported.State.Raw.Copy()}}
-	r.Read(ctx, resource.ReadRequest{State: imported.State}, resp)
+	resp := vpsTestRead(t, api, imported.State)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("unexpected read error: %v", resp.Diagnostics)
 	}
@@ -474,6 +509,7 @@ func vpsTestCreate(t *testing.T, api *vpsTestAPI, plan tfsdk.Plan) *resource.Cre
 	t.Helper()
 	r := &vpsResource{config: api.config(t)}
 	resp := &resource.CreateResponse{State: tfsdk.State{Schema: plan.Schema, Raw: tftypes.NewValue(plan.Raw.Type(), nil)}}
+	vpsTestNewPrivate(t, &resp.Private)
 	r.Create(context.Background(), resource.CreateRequest{Plan: plan}, resp)
 	return resp
 }
@@ -538,6 +574,9 @@ func TestVPSResourceCreate(t *testing.T) {
 		"current_state.power_state":           "ACTIVE",
 		"current_state.installation.from.image_name": "Debian 12",
 	})
+	if vpsTestHasKey(t, resp.Private, vpsPrivateNotReadYet) {
+		t.Errorf("the private state holds %s after the VPS is read", vpsPrivateNotReadYet)
+	}
 	if got := vpsTestBillingCalls(api); got != 0 {
 		t.Errorf("/services called %d times, want 0", got)
 	}
@@ -629,12 +668,18 @@ func TestVPSResourceCreateDeliveryTimeout(t *testing.T) {
 		"id":             "<null>",
 		"order.order_id": fmt.Sprint(vpsTestOrderId),
 	})
+	if !vpsTestHasKey(t, resp.Private, vpsPrivateNotReadYet) {
+		t.Errorf("the private state lacks %s before the VPS is read", vpsPrivateNotReadYet)
+	}
 
 	// Delivered later: the next Read waits for it again, and fills the state.
 	api.set(fmt.Sprintf("/1.0/me/order/%d/status", vpsTestOrderId), "delivered")
-	read := vpsTestRead(t, api, resp.State)
+	read := vpsTestRead(t, api, resp.State, vpsPrivateNotReadYet)
 	if read.Diagnostics.HasError() {
 		t.Fatalf("unexpected read error: %v", read.Diagnostics)
+	}
+	if vpsTestHasKey(t, read.Private, vpsPrivateNotReadYet) {
+		t.Errorf("the private state holds %s after the VPS is read", vpsPrivateNotReadYet)
 	}
 	vpsTestCheckValues(t, read.State.Raw, map[string]string{
 		"id":                         vpsTestId,
@@ -748,7 +793,8 @@ func TestVPSResourceModifyPlanRefusesPostOrderSettings(t *testing.T) {
 		{"power_state", tfStr("SHUTOFF"), true},
 		{"power_state", tfStr("ACTIVE"), false},
 		{"display_name", tfStr("web-01"), true},
-		{"options.auto_backup.cron", tfStr("0 3 * * *"), true},
+		{"options.auto_backup", types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": tfStr("0 3 * * *")}), true},
+		{"options.auto_backup", types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}), true},
 		{"order.duration", tfStr("P12M"), false},
 	}
 	ctx := context.Background()
@@ -969,14 +1015,25 @@ func TestVPSResourceDeleteNotDelivered(t *testing.T) {
 // A value unknown at plan time, such as a variable from another resource, is
 // refused by Create, before the order.
 func TestVPSResourceCreateRefusesPostOrderSettings(t *testing.T) {
-	api, _ := vpsTestOrderAPI(t)
-	plan := vpsTestCreatePlan(t, map[string]attr.Value{"installation.ssh_key": tfStr("ssh-ed25519 AAAA")})
-	resp := vpsTestCreate(t, api, plan)
-	if !resp.Diagnostics.HasError() {
-		t.Fatal("expected installation.ssh_key to be refused")
+	cases := map[string]map[string]attr.Value{
+		"installation.ssh_key": {"installation.ssh_key": tfStr("ssh-ed25519 AAAA")},
+		// options = { auto_backup = {} }: the VPS has no automated backup
+		// once delivered.
+		"options.auto_backup": {"options": types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+			"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}),
+		})},
 	}
-	if got := api.count("POST /1.0/order/cart"); got != 0 {
-		t.Errorf("POST /order/cart called %d times, want 0", got)
+	for name, overrides := range cases {
+		t.Run(name, func(t *testing.T) {
+			api, _ := vpsTestOrderAPI(t)
+			resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, overrides))
+			if !resp.Diagnostics.HasError() {
+				t.Fatalf("expected %s to be refused", name)
+			}
+			if got := api.count("POST /1.0/order/cart"); got != 0 {
+				t.Errorf("POST /order/cart called %d times, want 0", got)
+			}
+		})
 	}
 }
 
@@ -1197,6 +1254,7 @@ func TestVPSResourceCreateInterrupted(t *testing.T) {
 	plan := vpsTestCreatePlan(t, nil)
 	r := &vpsResource{config: api.config(t)}
 	resp := &resource.CreateResponse{State: tfsdk.State{Schema: plan.Schema, Raw: tftypes.NewValue(plan.Raw.Type(), nil)}}
+	vpsTestNewPrivate(t, &resp.Private)
 	r.Create(ctx, resource.CreateRequest{Plan: plan}, resp)
 
 	if !resp.Diagnostics.HasError() {
@@ -1277,7 +1335,7 @@ func TestVPSResourceReadOrderStatusError(t *testing.T) {
 	}
 }
 
-// A VPS ordered but never read (current_state null) that API v1 does not
+// A VPS ordered by Create but never read (not_read_yet) that API v1 does not
 // serve yet stays in the state, Read after Read: removing it would make the
 // next apply order a new VPS.
 func TestVPSResourceReadOrderedNeverReadKept(t *testing.T) {
@@ -1285,7 +1343,7 @@ func TestVPSResourceReadOrderedNeverReadKept(t *testing.T) {
 	api.set(vpsTestBase, nil)
 	state := vpsTestOrderedState(t)
 	for i := 1; i <= 2; i++ {
-		resp := vpsTestRead(t, api, state)
+		resp := vpsTestRead(t, api, state, vpsPrivateNotReadYet)
 		if resp.Diagnostics.HasError() {
 			t.Fatalf("read %d: unexpected error: %v", i, resp.Diagnostics)
 		}
@@ -1300,6 +1358,9 @@ func TestVPSResourceReadOrderedNeverReadKept(t *testing.T) {
 			"order.order_id": fmt.Sprint(vpsTestOrderId),
 			"current_state":  "<null>",
 		})
+		if !vpsTestHasKey(t, resp.Private, vpsPrivateNotReadYet) {
+			t.Fatalf("read %d removed %s from the private state", i, vpsPrivateNotReadYet)
+		}
 		state = resp.State
 	}
 }
@@ -1308,12 +1369,15 @@ func TestVPSResourceReadOrderedNeverReadKept(t *testing.T) {
 // it, even with its order id in the state.
 func TestVPSResourceReadOrderedThenDeletedRemoved(t *testing.T) {
 	api, _ := vpsTestOrderAPI(t)
-	read := vpsTestRead(t, api, vpsTestFullState(t, nil))
+	read := vpsTestRead(t, api, vpsTestFullState(t, nil), vpsPrivateNotReadYet)
 	if read.Diagnostics.HasError() {
 		t.Fatalf("unexpected read error: %v", read.Diagnostics)
 	}
 	if got := vpsTestValue(t, read.State.Raw, "current_state"); got != "<object>" {
 		t.Fatalf("current_state = %s after a read, want an object", got)
+	}
+	if vpsTestHasKey(t, read.Private, vpsPrivateNotReadYet) {
+		t.Fatalf("the private state holds %s after the VPS is read", vpsPrivateNotReadYet)
 	}
 
 	api.set(vpsTestBase, nil)
@@ -1323,6 +1387,28 @@ func TestVPSResourceReadOrderedThenDeletedRemoved(t *testing.T) {
 	}
 	if !resp.State.Raw.IsNull() {
 		t.Error("a VPS deleted outside Terraform must be removed from the state")
+	}
+}
+
+// A VPS the former resource ordered, deleted outside Terraform, then migrated:
+// its state holds its order id but no current_state, and Read removes it all
+// the same, since Create did not order it (no not_read_yet).
+func TestVPSResourceReadMigratedThenDeletedRemoved(t *testing.T) {
+	upgraded := vpsTestUpgrade(t, vpsTestV0OrderedState)
+	vpsTestCheckValues(t, upgraded.Raw, map[string]string{
+		"id":             vpsTestId,
+		"order.order_id": "42",
+		"current_state":  "<null>",
+	})
+
+	api := newVPSTestAPI()
+	api.set(vpsTestBase, nil)
+	resp := vpsTestRead(t, api, upgraded)
+	if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() > 0 {
+		t.Fatalf("unexpected read diagnostics: %v", resp.Diagnostics)
+	}
+	if !resp.State.Raw.IsNull() {
+		t.Error("a migrated VPS deleted outside Terraform must be removed from the state")
 	}
 }
 

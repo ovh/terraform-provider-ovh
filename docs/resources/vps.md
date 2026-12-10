@@ -14,7 +14,7 @@ The attributes at the root hold the settings you requested for the VPS, and `cur
 
 -> **NOTE** Creating this resource places an order, which is billed. To order a product through Terraform, your account needs a default payment method. You can define it in the [OVHcloud Control Panel](https://www.ovh.com/manager/#/dedicated/billing/payment/method) or with the [/me/payment/method](https://api.ovh.com/console/#/me/payment/method~GET) API endpoint.
 
--> **NOTE** This resource is created through the OVHcloud order workflow and deleted through the termination workflow. If your consumer key has restricted access rules, it must allow the routes listed in [Consumer key access rules for resources that place orders](../guides/order_consumer_key_access_rules), in addition to `/vps/*`, `GET /me`, `GET /order/catalog/public/vps`, `GET /location` and, to import a VPS, `GET /services` and `GET /services/*`. Access rules do not include the API version: the rule `GET /location` allows `GET /v2/location`.
+-> **NOTE** This resource is created through the OVHcloud order workflow and deleted through the termination workflow. If your consumer key has restricted access rules, it must allow the routes listed in [Consumer key access rules for resources that place orders](../guides/order_consumer_key_access_rules), in addition to `/vps/*`, `GET /me`, `GET /order/catalog/public/vps`, `GET /location` and, to import a VPS or to migrate the state of a VPS the previous version imported, `GET /services` and `GET /services/*`. Access rules do not include the API version: the rule `GET /location` allows `GET /v2/location`.
 
 ~> **WARNING** `BANK_ACCOUNT` is not supported anymore, please update your default payment method to `SEPA_DIRECT_DEBIT`.
 
@@ -74,7 +74,7 @@ Required:
 Optional:
 
 - `post_installation_script` (String, Sensitive) Script run after the installation. Write-only: it is never read back
-- `send_password_by_email` (Boolean) Send the generated root password to you by email. Default: true
+- `send_password_by_email` (Boolean) Send the generated root password to you by email. Defaults to true
 - `ssh_key` (String) Public SSH key to inject, in OpenSSH public key format
 
 <a id="nestedatt--installation--from"></a>
@@ -242,7 +242,7 @@ This version of the provider does not support yet, when creating a VPS, the foll
 - `installation.send_password_by_email = false`;
 - `power_state` other than `ACTIVE`;
 - `display_name`;
-- `options.auto_backup.cron`.
+- `options.auto_backup`, even empty.
 
 ### When the delivery takes longer than the timeout
 

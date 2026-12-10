@@ -12,6 +12,8 @@ Resources that place an order, such as `ovh_dedicated_server`, `ovh_cloud_projec
 
 `duration` and `pricing_mode` must be taken from the same price of the offer. The available values depend on the product, the offer and your OVHcloud subsidiary.
 
+The [`ovh_vps`](../resources/vps) resource takes no `plan` block: it takes the offer in `plan_code`, and the `duration` and `pricing_mode` of the chosen price in `order.duration` and `order.pricing_mode`.
+
 ## List the available values
 
 The `prices` of the [`ovh_order_cart_product_plan`](../data-sources/order_cart_product_plan) data source list the prices of an offer. The prices that can be used for a subscription are the ones with the `renew` capacity. The other prices, such as `installation` fees, have a `P0D` duration.

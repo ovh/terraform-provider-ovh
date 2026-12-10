@@ -31,6 +31,13 @@ type vpsBackend interface {
 // newVPSBackend returns the backend the provider uses: API v1 until API v2
 // serves VPS.
 func newVPSBackend(config *Config) vpsBackend {
+	return newVPSV1Backend(config)
+}
+
+// newVPSV1Backend returns the API v1 backend. The resource calls it directly:
+// it tells a VPS not found from an expired one, which the vpsBackend interface
+// does not.
+func newVPSV1Backend(config *Config) *vpsV1Backend {
 	cache, _ := vpsLocationCaches.LoadOrStore(config.OVHClient, &vpsLocationCache{})
 	return &vpsV1Backend{client: config.OVHClient, locations: cache.(*vpsLocationCache)}
 }

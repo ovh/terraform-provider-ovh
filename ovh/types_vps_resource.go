@@ -56,7 +56,7 @@ const (
 	vpsDescResourceInstallFrom    = "Source to install the VPS from. Set exactly one of image_id and image_name. After an import or the migration of the state, both are read from the image installed on the VPS"
 	vpsDescSshKey                 = "Public SSH key to inject, in OpenSSH public key format"
 	vpsDescPostInstallationScript = "Script run after the installation. Write-only: it is never read back"
-	vpsDescSendPasswordByEmail    = "Send the generated root password to you by email. Default: true"
+	vpsDescSendPasswordByEmail    = "Send the generated root password to you by email. Defaults to true"
 	vpsDescOrder                  = "Order of the VPS. Only used when the VPS is ordered"
 	vpsDescOrderDuration          = "Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M"
 	vpsDescOrderPricingMode       = "Pricing mode of the order. Defaults to default"

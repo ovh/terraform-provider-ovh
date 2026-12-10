@@ -120,7 +120,7 @@ output "vps_ids" {
 
 ## `ovh_vps` resource
 
-The state of an `ovh_vps` resource is migrated automatically by the first `terraform plan` after the upgrade: the VPS keeps its `id`, its service name, and does not need to be imported again. The migration keeps `id`, `plan_code`, `order.duration`, `order.pricing_mode`, `order.order_id`, `display_name`, `installation.ssh_key` and `installation.send_password_by_email`; the refresh that follows reads the other attributes from the VPS.
+The state of an `ovh_vps` resource is migrated automatically by the first `terraform plan` after the upgrade: the VPS keeps its `id`, its service name, and does not need to be imported again. The migration keeps `id`, `plan_code`, `order.duration`, `order.pricing_mode`, `order.order_id`, `display_name`, `installation.ssh_key` and `installation.send_password_by_email`; the refresh that follows reads the other attributes from the VPS. When the previous version imported the VPS, its state has no `plan`: the refresh reads `plan_code`, `order.duration` and `order.pricing_mode` from the billing of the VPS, which calls `GET /services` and `GET /services/*`. If your consumer key has restricted access rules, it must allow them.
 
 | Previous attribute | New attribute |
 |---|---|
@@ -203,7 +203,7 @@ resource "ovh_vps" "web" {
 
 Check the first `terraform plan` after the migration, and after an import:
 
-- When `plan_code` or `location.region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates the VPS and orders a new one. This happens when the VPS changed plan since its order, or when the region you wrote is not the one of the VPS. Set them to the values of the state, shown by `terraform state show`.
+- When `plan_code` or `location.region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates the VPS and orders a new one. For a VPS the previous version ordered, the state keeps the plan of its order, even when the VPS changed plan since: copy `plan_code` from `terraform state show`, not from the current plan of the VPS. Set `location.region` to the value of the state too.
 - Any other difference, such as `display_name`, `power_state`, `installation.from` or `installation.ssh_key`, is shown as an update in place, and `terraform apply` fails with `Updating a VPS is not supported yet`: this version of the provider does not update a VPS. Set these attributes to the values of the state. `installation.from.image_name` is the image the VPS runs.
 - Changes of `timeouts`, `order` and `installation.send_password_by_email` are only recorded in the state. So are `installation.ssh_key` and `installation.post_installation_script` when the state has none, since they are never read back, and `plan_code`, `location.region`, `power_state` and `installation.from` when they could not be read from the VPS.
 
@@ -211,7 +211,7 @@ A plan with no change means the configuration matches the VPS.
 
 ### What this version does not support yet
 
-When creating a VPS, `terraform plan` refuses, before any order: `installation.from.image_id`, `installation.ssh_key`, `installation.post_installation_script`, `installation.send_password_by_email = false`, a `power_state` other than `ACTIVE`, `display_name` and `options.auto_backup.cron`.
+When creating a VPS, `terraform plan` refuses, before any order: `installation.from.image_id`, `installation.ssh_key`, `installation.post_installation_script`, `installation.send_password_by_email = false`, a `power_state` other than `ACTIVE`, `display_name` and `options.auto_backup`, even empty.
 
 On an existing VPS, `terraform apply` refuses every change but the ones recorded in the state, listed above.
 
