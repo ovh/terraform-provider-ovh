@@ -3,6 +3,7 @@ package ovh
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -93,6 +94,8 @@ func TestVrackServicesDhcpAssociationValidation(t *testing.T) {
 				actual = append(actual, fmt.Sprint(steps[len(steps)-1]))
 			}
 
+			// The attributes of an association are validated in no particular order
+			sort.Strings(actual)
 			if strings.Join(actual, ",") != strings.Join(tc.expected, ",") {
 				t.Fatalf("expected errors on %v, got %v", tc.expected, actual)
 			}
