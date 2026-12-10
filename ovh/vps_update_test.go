@@ -69,38 +69,6 @@ func vpsTestUpdateState(t *testing.T, overrides map[string]attr.Value) tfsdk.Sta
 	return vpsTestFullState(t, values)
 }
 
-// vpsTestNewPrivate sets *field, a resource private state of the framework
-// (whose type is internal to it), to a new one holding keys, each set to
-// []byte("true").
-func vpsTestNewPrivate(t *testing.T, field any, keys ...string) {
-	t.Helper()
-	v := reflect.ValueOf(field).Elem()
-	v.Set(reflect.New(v.Type().Elem()))
-	private := v.Interface().(interface {
-		SetKey(context.Context, string, []byte) diag.Diagnostics
-	})
-	for _, key := range keys {
-		if diags := private.SetKey(context.Background(), key, []byte("true")); diags.HasError() {
-			t.Fatalf("setting the private state: %v", diags)
-		}
-	}
-}
-
-// vpsTestPrivateGetter is a resource private state of the framework.
-type vpsTestPrivateGetter interface {
-	GetKey(context.Context, string) ([]byte, diag.Diagnostics)
-}
-
-// vpsTestHasKey tells whether a private state holds key.
-func vpsTestHasKey(t *testing.T, private vpsTestPrivateGetter, key string) bool {
-	t.Helper()
-	value, diags := private.GetKey(context.Background(), key)
-	if diags.HasError() {
-		t.Fatalf("reading the private state: %v", diags)
-	}
-	return value != nil
-}
-
 // vpsTestPending tells whether a private state holds installation_pending.
 func vpsTestPending(t *testing.T, private vpsTestPrivateGetter) bool {
 	t.Helper()
