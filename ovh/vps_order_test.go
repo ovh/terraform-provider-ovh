@@ -92,14 +92,26 @@ func TestVPSOrderOfferFor(t *testing.T) {
 	if !slices.Equal(offer.Options, vpsTestCatalogOptions) {
 		t.Errorf("options: got %v, want %v", offer.Options, vpsTestCatalogOptions)
 	}
-	// In the order of the catalog, without os: the cart adds its option from
-	// vps_os.
-	want := []vpsOrderFamily{
-		{Name: "automatedBackup", Options: []string{"option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1"}},
-		{Name: "storage", Options: []string{"option-storage-local-2025-model1"}},
+	// In the order of the catalog, every family exclusive.
+	var names, mandatory []string
+	for _, family := range offer.Families {
+		names = append(names, family.Name)
+		if family.Mandatory {
+			mandatory = append(mandatory, family.Name)
+		}
+		if !family.Exclusive {
+			t.Errorf("family %s is not exclusive", family.Name)
+		}
 	}
-	if !reflect.DeepEqual(offer.Mandatory, want) {
-		t.Errorf("mandatory families: got %+v, want %+v", offer.Mandatory, want)
+	if want := []string{"cpanel", "os", "plesk", "automatedBackup", "additionalDisk", "snapshot", "storage"}; !slices.Equal(names, want) {
+		t.Errorf("families: got %v, want %v", names, want)
+	}
+	if want := []string{"os", "automatedBackup", "storage"}; !slices.Equal(mandatory, want) {
+		t.Errorf("mandatory families: got %v, want %v", mandatory, want)
+	}
+	backup := offer.Families[3]
+	if want := []string{"option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1"}; !slices.Equal(backup.Options, want) {
+		t.Errorf("options of %s: got %v, want %v", backup.Name, backup.Options, want)
 	}
 }
 
@@ -202,7 +214,9 @@ func TestVPSOrderImageForImageId(t *testing.T) {
 		{[]string{"AlmaLinux 8 - cPanel", "Windows Server 2022", "AlmaLinux 9", "Debian 12"}, "AlmaLinux 9", true},
 		{[]string{"Debian 12 - Plesk", "Debian 12"}, "Debian 12", true},
 		{[]string{"Windows Server 2025 Standard (Desktop)", "Ubuntu 24.04"}, "Ubuntu 24.04", true},
+		{[]string{"CloudLinux 9", "AlmaLinux 10", "Debian 13"}, "AlmaLinux 10", true},
 		{[]string{"AlmaLinux 8 - cPanel", "Windows Server 2022"}, "", false},
+		{[]string{"CloudLinux 9", "Windows Server 2025 Standard (Desktop)"}, "", false},
 		{nil, "", false},
 	} {
 		got, ok := vpsOrderImageForImageId(tc.images)

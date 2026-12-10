@@ -178,9 +178,9 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 
 	// Saved before the delivery, so that a timeout keeps the order.
 	duration, pricingMode := data.orderTerms()
-	options, ok := vpsAttributeAt(data.Order, "options").(types.List)
+	options, ok := vpsAttributeAt(data.Order, "options").(types.Set)
 	if !ok || options.IsUnknown() {
-		options = types.ListNull(types.StringType)
+		options = types.SetNull(types.StringType)
 	}
 	data.Order = types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
 		"duration":     tfStr(duration),
@@ -322,8 +322,10 @@ func (r *vpsResource) modifyUpdatePlan(ctx context.Context, req resource.ModifyP
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	flags, diags := vpsReadPrivate(ctx, req.Private)
 	resp.Diagnostics.Append(diags...)
-	// An order not delivered yet: Update refuses any change.
-	if resp.Diagnostics.HasError() || state.Id.IsNull() {
+	// An order not delivered yet: Update refuses any change. A replacement:
+	// Terraform plans the new VPS again from a null state, and the VPS of the
+	// state is terminated, not reinstalled.
+	if resp.Diagnostics.HasError() || state.Id.IsNull() || vpsReplaced(plan, state) {
 		return
 	}
 	certain := vpsPlannedChanges(plan, state, flags).Rebuild != nil
@@ -374,6 +376,18 @@ func (r *vpsResource) modifyUpdatePlan(ctx context.Context, req resource.ModifyP
 	}
 	_, diags = vpsRebuildImageId(ctx, r.config.OVHClient, id, rebuild)
 	resp.Diagnostics.Append(diags...)
+}
+
+// vpsReplaced tells whether the plan replaces the VPS of state: plan_code or
+// location.region, known in the state, differs in the plan, the test of
+// vpsRequiresReplaceIfPriorKnown. The resource ModifyPlan cannot read the
+// replacement the attribute plan modifiers ask for.
+func vpsReplaced(plan, state VPSResourceModel) bool {
+	differs := func(planned, prior attr.Value) bool {
+		return prior != nil && !prior.IsNull() && !prior.IsUnknown() && (planned == nil || !planned.Equal(prior))
+	}
+	return differs(plan.PlanCode, state.PlanCode) ||
+		differs(vpsAttributeAt(plan.Location, "region"), vpsAttributeAt(state.Location, "region"))
 }
 
 // Update applies the changes of the plan through the API v1 actions
@@ -498,21 +512,22 @@ type vpsOrderable struct {
 }
 
 // orderOptions returns the plan codes of order.options that are known, and
-// whether all of them are: an order, a list or a plan code unknown at plan
-// time is left to Create. A null order or list holds no option.
+// whether all of them are: an order, a set or a plan code unknown at plan
+// time is left to Create. A null order or set holds no option. The plan codes
+// are sorted, so that the cart takes them in a stable order.
 func (m *VPSResourceModel) orderOptions() (options []string, known bool) {
 	if m.Order.IsUnknown() {
 		return nil, false
 	}
-	list, ok := vpsAttributeAt(m.Order, "options").(types.List)
-	if !ok || list.IsNull() {
+	set, ok := vpsAttributeAt(m.Order, "options").(types.Set)
+	if !ok || set.IsNull() {
 		return nil, true
 	}
-	if list.IsUnknown() {
+	if set.IsUnknown() {
 		return nil, false
 	}
 	known = true
-	for _, element := range list.Elements() {
+	for _, element := range set.Elements() {
 		option, ok := element.(types.String)
 		switch {
 		case !ok || option.IsUnknown():
@@ -521,6 +536,7 @@ func (m *VPSResourceModel) orderOptions() (options []string, known bool) {
 			options = append(options, option.ValueString())
 		}
 	}
+	slices.Sort(options)
 	return options, known
 }
 
@@ -594,21 +610,79 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 				planCode, strings.Join(unknown, ", "), strings.Join(possible, ", ")),
 		)
 	}
-	// Only when all the options are known: Create checks again.
-	for _, family := range offer.Mandatory {
-		if !known || slices.ContainsFunc(family.Options, func(option string) bool { return slices.Contains(options, option) }) {
-			continue
-		}
-		diags.AddAttributeError(path.Root("order").AtName("options"),
-			"Option required for this plan",
-			fmt.Sprintf("Plan %s requires one option of family %s in order.options. Possible options: %s",
-				planCode, family.Name, strings.Join(slices.Sorted(slices.Values(family.Options)), ", ")),
-		)
-	}
+	diags.Append(vpsCheckOrderFamilies(planCode, offer.Families, options, known, m.Options)...)
 	if diags.HasError() {
 		return nil, diags
 	}
 	return &vpsOrderable{subsidiary: subsidiary, planCode: planCode, datacenter: datacenter, imageName: imageName, options: options}, diags
+}
+
+// vpsCheckOrderFamilies checks the options ordered with a VPS of planCode
+// against the addon families of the plan: at most one option of an exclusive
+// family; and, once all the options are known (Create checks again), one
+// option of each mandatory family but the image one (vpsOrderFamilyImage),
+// and one of the automated backup family when options.auto_backup is set:
+// otherwise the delivered VPS has no automated backup, and reads none.
+func vpsCheckOrderFamilies(planCode string, families []vpsOrderFamily, options []string, known bool, requested types.Object) diag.Diagnostics {
+	var diags diag.Diagnostics
+	attribute := path.Root("order").AtName("options")
+	ordered := func(family vpsOrderFamily) []string {
+		var in []string
+		for _, option := range options {
+			if slices.Contains(family.Options, option) {
+				in = append(in, fmt.Sprintf("%q", option))
+			}
+		}
+		return in
+	}
+	sorted := func(family vpsOrderFamily) string {
+		return strings.Join(slices.Sorted(slices.Values(family.Options)), ", ")
+	}
+
+	for _, family := range families {
+		if in := ordered(family); family.Exclusive && len(in) > 1 {
+			diags.AddAttributeError(attribute,
+				"Too many options of one family",
+				fmt.Sprintf("Plan %s takes one option of family %s at most, but order.options holds %s",
+					planCode, family.Name, strings.Join(in, ", ")),
+			)
+		}
+	}
+	if !known {
+		return diags
+	}
+
+	for _, family := range families {
+		if family.Mandatory && family.Name != vpsOrderFamilyImage && len(ordered(family)) == 0 {
+			diags.AddAttributeError(attribute,
+				"Option required for this plan",
+				fmt.Sprintf("Plan %s requires one option of family %s in order.options. Possible options: %s",
+					planCode, family.Name, sorted(family)),
+			)
+		}
+	}
+
+	autoBackup := vpsAttributeAt(requested, "auto_backup")
+	if autoBackup == nil || autoBackup.IsNull() || autoBackup.IsUnknown() {
+		return diags
+	}
+	i := slices.IndexFunc(families, func(family vpsOrderFamily) bool { return family.Name == vpsOrderFamilyAutoBackup })
+	switch {
+	case i < 0:
+		diags.AddAttributeError(path.Root("options").AtName("auto_backup"),
+			"No automated backup for this plan",
+			fmt.Sprintf("Plan %s has no automated backup option: remove options.auto_backup", planCode),
+		)
+	case families[i].Mandatory:
+		// Told by the mandatory family check when missing.
+	case len(ordered(families[i])) == 0:
+		diags.AddAttributeError(path.Root("options").AtName("auto_backup"),
+			"Automated backup not ordered",
+			fmt.Sprintf("options.auto_backup needs the automated backup of the VPS: order one option of family %s in order.options, or remove options.auto_backup. Possible options: %s",
+				vpsOrderFamilyAutoBackup, sorted(families[i])),
+		)
+	}
+	return diags
 }
 
 // vpsOrderableRegions returns the regions of the datacenter codes, sorted; the
@@ -991,7 +1065,7 @@ func (m *VPSResourceModel) mergeRead(ctx context.Context, srv *VPSAPIServer, bil
 		"duration":     vpsTfStringPtr(nil),
 		"pricing_mode": vpsTfStringPtr(nil),
 		"order_id":     types.Int64Null(),
-		"options":      types.ListNull(types.StringType),
+		"options":      types.SetNull(types.StringType),
 	}
 	if !m.Order.IsNull() && !m.Order.IsUnknown() {
 		maps.Copy(order, m.Order.Attributes())

@@ -124,7 +124,7 @@ Optional:
 Optional:
 
 - `duration` (String) Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M
-- `options` (List of String) Plan codes of the options ordered with the VPS, such as the automated backup or an additional disk, from the addons of plan_code in the VPS order catalog. Holds one option of each mandatory addon family of the plan, but os, ordered with the image. Only used when the VPS is ordered: the options of the VPS are read in current_state.options
+- `options` (Set of String) Plan codes of the options ordered with the VPS, such as the automated backup or an additional disk, from the addons of plan_code in the VPS order catalog. Holds one option of each mandatory addon family of the plan, but os, ordered with the image. Only used when the VPS is ordered: the options of the VPS are read in current_state.options
 - `pricing_mode` (String) Pricing mode of the order. Defaults to default
 
 Read-Only:
@@ -137,7 +137,7 @@ Read-Only:
 
 Optional:
 
-- `create` (String) Wait for the creation of the VPS, from the order to its delivery. Defaults to 60m
+- `create` (String) Wait for the creation of the VPS: the order, its delivery and the settings applied once it is delivered. Defaults to 60m
 - `delete` (String) Wait for the termination of the VPS. Defaults to 30m
 - `update` (String) Wait for the update of the VPS. Defaults to 60m
 
@@ -259,9 +259,9 @@ Read-Only:
 
 ### Ordering options
 
-`order.options` lists the plan codes of the options ordered with the VPS, among the addons of `plan_code` in the order catalog (`GET /order/catalog/public/vps`, `addonFamilies` of the plan), such as an additional disk or the snapshot option. Each option is ordered once, with the `order.duration` and `order.pricing_mode` of the VPS. `terraform plan` checks them in the catalog, and the error lists the options of the plan.
+`order.options` is the set of the plan codes of the options ordered with the VPS, among the addons of `plan_code` in the order catalog (`GET /order/catalog/public/vps`, `addonFamilies` of the plan), such as an additional disk or the snapshot option. Each option is ordered once, with the `order.duration` and `order.pricing_mode` of the VPS. `terraform plan` checks them in the catalog, and the error lists the options of the plan.
 
-Some addon families of a plan are mandatory (`mandatory` in its `addonFamilies`), such as `automatedBackup` and `storage` for the vps-2027 plans: `order.options` must hold one option of each, but `os`, whose option is ordered with the image. Otherwise `terraform plan` fails, and the error lists the options of the family.
+Some addon families of a plan are mandatory (`mandatory` in its `addonFamilies`), such as `automatedBackup` and `storage` for the vps-2027 plans: `order.options` must hold one option of each, but `os`, whose option is ordered with the image. Each family takes one option at most (`exclusive`). Otherwise `terraform plan` fails, and the error lists the options of the family.
 
 ```terraform
 resource "ovh_vps" "web" {
@@ -283,7 +283,7 @@ resource "ovh_vps" "web" {
 }
 ```
 
-Every order includes the automated backup with 1 backup kept, at no cost. An option of the same family replaces it, such as `option-auto-backup-2025-7-model1` to keep 7 backups.
+The automated backup family is mandatory for the vps-2027 plans: `option-auto-backup-2027-1-model1` keeps 1 backup at no cost, `option-auto-backup-2027-7-model1` keeps 7. `options.auto_backup` needs one option of this family in `order.options`: otherwise `terraform plan` fails.
 
 Options are only ordered with the VPS: changing `order.options` afterwards is only recorded in the state, and orders nothing. The options of the VPS are read in `current_state.options`.
 

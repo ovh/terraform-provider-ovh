@@ -79,6 +79,9 @@ func vpsCallRetrying(ctx context.Context, deadline time.Time, retryable func(err
 			return err
 		}
 		if time.Now().Add(vpsPollInterval).After(deadline) {
+			if vpsInRescue(err) {
+				return fmt.Errorf("the VPS is still in rescue mode: %w", err)
+			}
 			return fmt.Errorf("another task still runs on the VPS: %w", err)
 		}
 		log.Printf("[INFO] %s, trying again", err)
@@ -88,6 +91,40 @@ func vpsCallRetrying(ctx context.Context, deadline time.Time, retryable func(err
 		case <-time.After(vpsPollInterval):
 		}
 	}
+}
+
+// vpsReadTransient tells whether err, the error of a read of API v1 while
+// waiting, may pass: a network error, 429 or 5xx. Any other answer of the API,
+// such as 401 or 403, ends the wait at once.
+func vpsReadTransient(err error) bool {
+	var apiErr *ovh.APIError
+	if !errors.As(err, &apiErr) {
+		return true
+	}
+	return apiErr.Code == http.StatusTooManyRequests || apiErr.Code >= http.StatusInternalServerError
+}
+
+// vpsLastError keeps the last transient error of the reads of a wait, for the
+// message of its timeout. The reads run in another goroutine than the wait.
+type vpsLastError struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (l *vpsLastError) set(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.err = err
+}
+
+// suffix is the end of the timeout message: the last error, if any.
+func (l *vpsLastError) suffix() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err == nil {
+		return ""
+	}
+	return fmt.Sprintf("; the last read failed with: %s", l.err)
 }
 
 // vpsPostAction calls POST endpoint with body (none when nil) and returns the
@@ -126,10 +163,12 @@ func (e *vpsTaskFailedError) Error() string {
 // vpsWaitTask waits until deadline for task, started on VPS id, to end, then
 // for the VPS to leave its transitional states. A task API v1 no longer knows
 // (404) has ended. A task that ends in error or cancelled is an error; any
-// other state, or a failure to read the task, keeps the wait going. A task
-// that ended in error or cancelled is a *vpsTaskFailedError.
+// other state, or a transient failure to read the task (vpsReadTransient),
+// keeps the wait going, and another failure ends it with the API error. A
+// task that ended in error or cancelled is a *vpsTaskFailedError.
 func vpsWaitTask(ctx context.Context, client *ovhwrap.Client, id string, task *vpsV1Task, deadline time.Time) error {
 	endpoint := "/vps/" + url.PathEscape(id) + "/tasks/" + url.PathEscape(strconv.FormatInt(task.Id, 10))
+	var last vpsLastError
 	conf := &retry.StateChangeConf{
 		Pending: []string{"pending"},
 		Target:  []string{"done"},
@@ -139,8 +178,11 @@ func vpsWaitTask(ctx context.Context, client *ovhwrap.Client, id string, task *v
 			switch {
 			case vpsAPIStatus(err) == http.StatusNotFound:
 				return task, "done", nil
+			case err != nil && !vpsReadTransient(err):
+				return nil, "", fmt.Errorf("calling GET %s: %w", endpoint, err)
 			case err != nil:
 				log.Printf("[WARN] VPS %s: calling GET %s: %s", id, endpoint, err)
+				last.set(err)
 				return task, "pending", nil
 			}
 			switch current.State {
@@ -158,7 +200,7 @@ func vpsWaitTask(ctx context.Context, client *ovhwrap.Client, id string, task *v
 	if _, err := conf.WaitForStateContext(ctx); err != nil {
 		var timeout *retry.TimeoutError
 		if errors.As(err, &timeout) {
-			return fmt.Errorf("waiting for VPS task %d (%s): %w", task.Id, task.Type, err)
+			return fmt.Errorf("waiting for VPS task %d (%s): %w%s", task.Id, task.Type, err, last.suffix())
 		}
 		return err
 	}
@@ -332,14 +374,16 @@ func vpsSetPowerState(ctx context.Context, client *ovhwrap.Client, id, target st
 // vpsWaitPowerState waits until deadline for GET /vps/{serviceName} to read
 // VPS id in the power state target, as vpsPowerStatesFromV1 maps its state.
 // The state API v1 reads lags behind the tasks: after a stop task is done, it
-// can read "running" for more than a minute. A failure to read the VPS keeps
-// the wait going. When deadline passes first, the error tells the state API v1
-// still reads.
+// can read "running" for more than a minute. A transient failure to read the
+// VPS (vpsReadTransient) keeps the wait going, and another failure ends it
+// with the API error. When deadline passes first, the error tells the state
+// API v1 still reads, and the last failure to read it.
 func vpsWaitPowerState(ctx context.Context, client *ovhwrap.Client, id, target string, deadline time.Time) error {
 	endpoint := "/vps/" + url.PathEscape(id)
 	var (
-		mu   sync.Mutex
-		last string // The state API v1 read last, empty before the first read.
+		mu      sync.Mutex
+		last    string // The state API v1 read last, empty before the first read.
+		lastErr vpsLastError
 	)
 	conf := &retry.StateChangeConf{
 		Pending: []string{"pending"},
@@ -347,7 +391,11 @@ func vpsWaitPowerState(ctx context.Context, client *ovhwrap.Client, id, target s
 		Refresh: func() (any, string, error) {
 			var vps vpsV1Power
 			if err := client.GetWithContext(ctx, endpoint, &vps); err != nil {
+				if !vpsReadTransient(err) {
+					return nil, "", fmt.Errorf("calling GET %s: %w", endpoint, err)
+				}
 				log.Printf("[WARN] VPS %s: calling GET %s: %s", id, endpoint, err)
+				lastErr.set(err)
 				return vps, "pending", nil
 			}
 			mu.Lock()
@@ -373,7 +421,7 @@ func vpsWaitPowerState(ctx context.Context, client *ovhwrap.Client, id, target s
 	mu.Lock()
 	defer mu.Unlock()
 	if last == "" {
-		return fmt.Errorf("VPS %s did not reach the power state %s: API v1 could not read its state", id, target)
+		return fmt.Errorf("VPS %s did not reach the power state %s: API v1 could not read its state%s", id, target, lastErr.suffix())
 	}
-	return fmt.Errorf("VPS %s did not reach the power state %s: API v1 still reads its state as %q", id, target, last)
+	return fmt.Errorf("VPS %s did not reach the power state %s: API v1 still reads its state as %q%s", id, target, last, lastErr.suffix())
 }

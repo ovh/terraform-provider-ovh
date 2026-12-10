@@ -3,6 +3,7 @@ package ovh
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ovh/go-ovh/ovh"
 )
 
 // vpsTestActions records the action requests of the fake API ("METHOD path",
@@ -313,21 +316,42 @@ func TestVPSWaitTask(t *testing.T) {
 	}
 
 	for name, tc := range map[string]struct {
-		answers []any
-		wantErr []string
+		answers  []any
+		wantErr  []string
+		deadline time.Duration // a minute when zero
+		gets     int           // GET of the task, any number when zero
 	}{
-		"doing then done": {answers: []any{"doing", "done"}},
-		"not found":       {answers: []any{vpsTestStatus{code: http.StatusNotFound, message: "The requested object (id = 7) does not exist"}}},
-		"error":           {answers: []any{"doing", "error"}, wantErr: []string{"reinstallVm", "error"}},
-		"cancelled":       {answers: []any{"cancelled"}, wantErr: []string{"reinstallVm", "cancelled"}},
-		"bad gateway":     {answers: []any{vpsTestStatus{code: http.StatusBadGateway, message: "Bad gateway"}, "done"}},
+		"doing then done":   {answers: []any{"doing", "done"}},
+		"not found":         {answers: []any{vpsTestStatus{code: http.StatusNotFound, message: "The requested object (id = 7) does not exist"}}},
+		"error":             {answers: []any{"doing", "error"}, wantErr: []string{"reinstallVm", "error"}},
+		"cancelled":         {answers: []any{"cancelled"}, wantErr: []string{"reinstallVm", "cancelled"}},
+		"bad gateway":       {answers: []any{vpsTestStatus{code: http.StatusBadGateway, message: "Bad gateway"}, "done"}},
+		"too many requests": {answers: []any{vpsTestStatus{code: http.StatusTooManyRequests, message: "Too many requests"}, "done"}},
+		// Not transient: the wait ends at once, with the API error.
+		"forbidden": {
+			answers: []any{vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}},
+			wantErr: []string{"/tasks/7", "403", "This call has not been granted"}, gets: 1,
+		},
+		// The timeout tells the last failure to read the task.
+		"unavailable until the deadline": {
+			answers:  []any{vpsTestStatus{code: http.StatusServiceUnavailable, message: "Service unavailable"}},
+			wantErr:  []string{"reinstallVm", "the last read failed with", "503", "Service unavailable"},
+			deadline: 50 * time.Millisecond,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := newVPSTestAPI()
 			sequence(api, tc.answers...)
 			config := vpsTestClient(t, api)
+			deadline := time.Minute
+			if tc.deadline != 0 {
+				deadline = tc.deadline
+			}
 
-			err := vpsWaitTask(context.Background(), config.OVHClient, vpsTestId, task, time.Now().Add(time.Minute))
+			err := vpsWaitTask(context.Background(), config.OVHClient, vpsTestId, task, time.Now().Add(deadline))
+			if got := api.count("GET " + vpsTestTaskPath(7)); tc.gets != 0 && got != tc.gets {
+				t.Errorf("task read %d times, want %d", got, tc.gets)
+			}
 			if tc.wantErr == nil {
 				if err != nil {
 					t.Fatalf("unexpected error: %s", err)
@@ -344,6 +368,65 @@ func TestVPSWaitTask(t *testing.T) {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("got error %q, want one with %q", err, want)
 				}
+			}
+		})
+	}
+}
+
+// The wait for the power state stops at once on an error that is not
+// transient, and its timeout tells the last failure to read the VPS.
+func TestVPSWaitPowerStateReadErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer   vpsTestStatus
+		deadline time.Duration
+		wantErr  []string
+		gets     int // any number when zero
+	}{
+		"forbidden": {
+			answer: vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}, deadline: time.Minute,
+			wantErr: []string{"SHUTOFF", "403", "This call has not been granted"}, gets: 1,
+		},
+		"unavailable until the deadline": {
+			answer: vpsTestStatus{code: http.StatusServiceUnavailable, message: "Service unavailable"}, deadline: 50 * time.Millisecond,
+			wantErr: []string{"did not reach the power state SHUTOFF", "could not read its state", "the last read failed with", "503"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newVPSTestAPI()
+			api.handle("GET "+vpsTestBase, func([]byte) any { return tc.answer })
+			config := vpsTestClient(t, api)
+
+			err := vpsWaitPowerState(context.Background(), config.OVHClient, vpsTestId, "SHUTOFF", time.Now().Add(tc.deadline))
+			if err == nil {
+				t.Fatalf("got no error, want one with %q", tc.wantErr)
+			}
+			for _, want := range tc.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("got error %q, want one with %q", err, want)
+				}
+			}
+			if got := api.count("GET " + vpsTestBase); tc.gets != 0 && got != tc.gets {
+				t.Errorf("VPS read %d times, want %d", got, tc.gets)
+			}
+		})
+	}
+}
+
+// At the deadline, the error tells why the call was refused.
+func TestVPSCallRetryingDeadline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refusal *ovh.APIError
+		want    string
+	}{
+		"in rescue":     {&ovh.APIError{Code: http.StatusForbidden, Message: "Action not available for VPS in netboot mode rescue"}, "the VPS is still in rescue mode"},
+		"running tasks": {&ovh.APIError{Code: http.StatusForbidden, Message: "Action not available while there are running tasks on the VPS"}, "another task still runs on the VPS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vpsTestFastPolls(t)
+			retryable := func(err error) bool { return vpsTaskRunning(err) || vpsInRescue(err) }
+			err := vpsCallRetrying(context.Background(), time.Now().Add(20*time.Millisecond), retryable, func() error { return tc.refusal })
+			if err == nil || !strings.HasPrefix(err.Error(), tc.want) || !errors.Is(err, error(tc.refusal)) {
+				t.Errorf("got error %v, want one starting with %q and wrapping the refusal", err, tc.want)
 			}
 		})
 	}

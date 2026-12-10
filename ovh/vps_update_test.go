@@ -402,6 +402,40 @@ func TestVPSResourceModifyPlanUpdate(t *testing.T) {
 		}
 	})
 
+	// A new plan code replaces the VPS: Terraform plans the new one again from
+	// a null state. The image the former VPS does not offer is no error, and
+	// no reinstallation is told.
+	t.Run("replacement", func(t *testing.T) {
+		api, actions := vpsTestUpdateAPI(t)
+		state := vpsTestUpdateState(t, nil)
+		config := vpsTestUpdateConfig(t, map[string]attr.Value{
+			"plan_code":                    tfStr("vps-2027-model1"),
+			"installation.from.image_name": tfStr("Ubuntu 26.04"),
+		})
+		plan := vpsTestUpdateState(t, map[string]attr.Value{
+			"plan_code": tfStr("vps-2027-model1"),
+			"installation": types.ObjectValueMust(vpsResourceInstallationAttrTypes(), map[string]attr.Value{
+				"from": types.ObjectValueMust(vpsInstallationFromAttrTypes(), map[string]attr.Value{
+					"image_id":   tfStr(vpsTestDebianId),
+					"image_name": tfStr("Ubuntu 26.04"),
+				}),
+				"ssh_key":                  tfStr("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOld old"),
+				"post_installation_script": vpsTfStringPtr(nil),
+				"send_password_by_email":   types.BoolValue(true),
+			}),
+		})
+		resp := vpsTestModifyPlanUpdate(t, api, state, config, tfsdk.Plan(plan))
+		if len(resp.Diagnostics) != 0 {
+			t.Errorf("got diagnostics %v, want none", resp.Diagnostics)
+		}
+		if got := api.count("GET " + vpsTestBase + "/images/available"); got != 0 {
+			t.Errorf("images/available read %d times, want 0", got)
+		}
+		if got := actions.list(); len(got) != 0 {
+			t.Errorf("got action requests %q, want none", got)
+		}
+	})
+
 	t.Run("reinstallation", func(t *testing.T) {
 		api, _ := vpsTestUpdateAPI(t)
 		state := vpsTestUpdateState(t, nil)
@@ -538,7 +572,7 @@ func TestVPSResourceUpdateNotDelivered(t *testing.T) {
 				"duration":     tfStr("P1M"),
 				"pricing_mode": tfStr("default"),
 				"order_id":     types.Int64Value(vpsTestOrderId),
-				"options":      types.ListNull(types.StringType),
+				"options":      types.SetNull(types.StringType),
 			}),
 		}
 		for name, value := range overrides {
@@ -635,7 +669,7 @@ func TestVPSResourceUpdateRebuildKeepsPowerState(t *testing.T) {
 // order.options only applies to the order: a change is recorded in the state.
 func TestVPSResourceUpdateOrderOptionsOnlyRecorded(t *testing.T) {
 	api, _ := vpsTestUpdateAPI(t)
-	order := func(options types.List) attr.Value {
+	order := func(options types.Set) attr.Value {
 		return types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
 			"duration":     tfStr("P1M"),
 			"pricing_mode": tfStr("default"),
@@ -643,8 +677,8 @@ func TestVPSResourceUpdateOrderOptionsOnlyRecorded(t *testing.T) {
 			"options":      options,
 		})
 	}
-	state := vpsTestUpdateState(t, map[string]attr.Value{"order": order(types.ListNull(types.StringType))})
-	plan := vpsTestUpdateState(t, map[string]attr.Value{"order": order(types.ListValueMust(types.StringType, []attr.Value{
+	state := vpsTestUpdateState(t, map[string]attr.Value{"order": order(types.SetNull(types.StringType))})
+	plan := vpsTestUpdateState(t, map[string]attr.Value{"order": order(types.SetValueMust(types.StringType, []attr.Value{
 		types.StringValue("option-snapshot-2025-model1"),
 	}))})
 

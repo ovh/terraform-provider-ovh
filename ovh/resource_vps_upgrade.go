@@ -2,6 +2,7 @@ package ovh
 
 import (
 	"context"
+	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -89,18 +90,19 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 			"send_password_by_email":   sendPasswordByEmail,
 		})
 	}
-	options := types.ListNull(types.StringType)
-	var optionCodes []attr.Value
+	// order.options is a set: each plan code once.
+	options := types.SetNull(types.StringType)
+	var codes []string
 	for _, element := range planOptions.Elements() {
 		if option, ok := element.(types.Object); ok && !option.IsNull() {
-			if code := vpsV0PlanString(option, "plan_code"); !code.IsNull() {
-				optionCodes = append(optionCodes, code)
+			if code := vpsV0PlanString(option, "plan_code"); !code.IsNull() && !slices.Contains(codes, code.ValueString()) {
+				codes = append(codes, code.ValueString())
 			}
 		}
 	}
-	if len(optionCodes) > 0 {
+	if len(codes) > 0 {
 		var d diag.Diagnostics
-		options, d = types.ListValue(types.StringType, optionCodes)
+		options, d = types.SetValueFrom(ctx, types.StringType, codes)
 		resp.Diagnostics.Append(d...)
 	}
 	if !duration.IsNull() || !pricingMode.IsNull() || !orderId.IsNull() || !options.IsNull() {

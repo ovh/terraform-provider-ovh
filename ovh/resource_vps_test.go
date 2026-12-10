@@ -79,7 +79,7 @@ func vpsTestFullState(t *testing.T, overrides map[string]attr.Value) tfsdk.State
 			"duration":     tfStr("P1M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Value(42),
-			"options":      types.ListNull(types.StringType),
+			"options":      types.SetNull(types.StringType),
 		}),
 		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
 			"create": tfStr("2h"),
@@ -480,18 +480,18 @@ func vpsTestPaidOrders(api *vpsTestAPI) int {
 	return api.count(fmt.Sprintf("POST /1.0/me/order/%d/pay", vpsTestOrderId))
 }
 
-// vpsTestOptionsList is order.options with these plan codes.
-func vpsTestOptionsList(options ...string) types.List {
+// vpsTestOptionsSet is order.options with these plan codes.
+func vpsTestOptionsSet(options ...string) types.Set {
 	elements := make([]attr.Value, 0, len(options))
 	for _, option := range options {
 		elements = append(elements, types.StringValue(option))
 	}
-	return types.ListValueMust(types.StringType, elements)
+	return types.SetValueMust(types.StringType, elements)
 }
 
 // vpsTestOrderConfig is the order of a configuration with these options, its
 // terms left out.
-func vpsTestOrderConfig(options types.List) types.Object {
+func vpsTestOrderConfig(options types.Set) types.Object {
 	return types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
 		"duration":     vpsTfStringPtr(nil),
 		"pricing_mode": vpsTfStringPtr(nil),
@@ -508,7 +508,7 @@ func vpsTestCreateConfig(t *testing.T, overrides map[string]attr.Value) tfsdk.Co
 		"plan_code":                    tfStr("vps-2025-model1"),
 		"location.region":              tfStr("eu-west-gra"),
 		"installation.from.image_name": tfStr("Debian 12"),
-		"order":                        vpsTestOrderConfig(vpsTestOptionsList(vpsTestMandatoryOptions...)),
+		"order":                        vpsTestOrderConfig(vpsTestOptionsSet(vpsTestMandatoryOptions...)),
 	}
 	maps.Copy(values, overrides)
 	plan := vpsTestPlan(t, values)
@@ -517,7 +517,7 @@ func vpsTestCreateConfig(t *testing.T, overrides map[string]attr.Value) tfsdk.Co
 
 // vpsTestOrderPlan is the order of a plan to create, with these options: its
 // terms defaulted, its id unknown.
-func vpsTestOrderPlan(options types.List) types.Object {
+func vpsTestOrderPlan(options types.Set) types.Object {
 	return types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
 		"duration":     tfStr(vpsDefaultDuration),
 		"pricing_mode": tfStr(vpsDefaultPricingMode),
@@ -542,7 +542,7 @@ func vpsTestCreatePlan(t *testing.T, overrides map[string]attr.Value) tfsdk.Plan
 		"installation.from.image_id":          unknown,
 		"installation.send_password_by_email": types.BoolValue(true),
 		"options":                             types.ObjectUnknown(vpsOptionsAttrTypes()),
-		"order":                               vpsTestOrderPlan(vpsTestOptionsList(vpsTestMandatoryOptions...)),
+		"order":                               vpsTestOrderPlan(vpsTestOptionsSet(vpsTestMandatoryOptions...)),
 		"current_state":                       types.ObjectUnknown(vpsCurrentStateAttrTypes()),
 	}
 	maps.Copy(values, overrides)
@@ -639,7 +639,7 @@ func TestVPSResourceCreateOrderSettings(t *testing.T) {
 			"duration":     tfStr("P12M"),
 			"pricing_mode": tfStr("upfront12"),
 			"order_id":     types.Int64Unknown(),
-			"options":      vpsTestOptionsList("option-auto-backup-2025-7-model1", "option-snapshot-2025-model1", "option-storage-local-2025-model1"),
+			"options":      vpsTestOptionsSet("option-auto-backup-2025-7-model1", "option-snapshot-2025-model1", "option-storage-local-2025-model1"),
 		}),
 	})
 	resp := vpsTestCreate(t, api, plan)
@@ -770,7 +770,7 @@ func vpsTestOrderedState(t *testing.T) tfsdk.State {
 			"duration":     tfStr("P1M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Value(vpsTestOrderId),
-			"options":      types.ListNull(types.StringType),
+			"options":      types.SetNull(types.StringType),
 		}),
 	})
 }
@@ -932,7 +932,7 @@ func TestVPSResourceUpdateKeepsComputedFromState(t *testing.T) {
 			"duration":     tfStr("P12M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Unknown(),
-			"options":      types.ListNull(types.StringType),
+			"options":      types.SetNull(types.StringType),
 		}),
 	})
 	resp := vpsTestUpdate(t, api, state, plan)
@@ -1819,7 +1819,7 @@ func TestVPSResourceModifyPlanChecksCatalog(t *testing.T) {
 		{"plan_code", tfStr("vps-2025-model9")},
 		{"location.region", tfStr("eu-west-xyz")},
 		{"installation.from.image_name", tfStr("Debian 11")},
-		{"order.options", types.ListValueMust(types.StringType, []attr.Value{
+		{"order.options", types.SetValueMust(types.StringType, []attr.Value{
 			types.StringValue("option-snapshot-2025-model1"),
 			types.StringValue("option-unknown"),
 		})},
@@ -1893,14 +1893,14 @@ func TestVPSResourceModifyPlanChecksMandatoryOptions(t *testing.T) {
 	}{
 		// No os option: never required.
 		"families covered": {
-			order: vpsTestOrderConfig(vpsTestOptionsList("option-auto-backup-2025-7-model1", "option-storage-local-2025-model1")),
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-auto-backup-2025-7-model1", "option-storage-local-2025-model1")),
 		},
 		"automatedBackup missing": {
-			order: vpsTestOrderConfig(vpsTestOptionsList("option-storage-local-2025-model1", "option-snapshot-2025-model1")),
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-storage-local-2025-model1", "option-snapshot-2025-model1")),
 			want:  []string{backup},
 		},
 		"both missing": {
-			order: vpsTestOrderConfig(vpsTestOptionsList("option-snapshot-2025-model1")),
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-snapshot-2025-model1")),
 			want:  []string{backup, storage},
 		},
 		"no order": {
@@ -1909,10 +1909,10 @@ func TestVPSResourceModifyPlanChecksMandatoryOptions(t *testing.T) {
 		},
 		// Left to Create.
 		"options unknown": {
-			order: vpsTestOrderConfig(types.ListUnknown(types.StringType)),
+			order: vpsTestOrderConfig(types.SetUnknown(types.StringType)),
 		},
 		"option unknown": {
-			order: vpsTestOrderConfig(types.ListValueMust(types.StringType, []attr.Value{
+			order: vpsTestOrderConfig(types.SetValueMust(types.StringType, []attr.Value{
 				types.StringValue("option-storage-local-2025-model1"), types.StringUnknown(),
 			})),
 		},
@@ -1933,6 +1933,148 @@ func TestVPSResourceModifyPlanChecksMandatoryOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// vpsTestCatalogWithFamilies is vpsTestCatalog with the addon families of
+// plan vps-2025-model1 changed by change, one copy each; a family that change
+// returns nil for is removed.
+func vpsTestCatalogWithFamilies(change func(family map[string]any) map[string]any) map[string]any {
+	var families []any
+	for _, f := range vpsTestCatalogAddonFamilies {
+		if family := change(maps.Clone(f.(map[string]any))); family != nil {
+			families = append(families, family)
+		}
+	}
+	catalog := maps.Clone(vpsTestCatalog)
+	var plans []any
+	for _, p := range vpsTestCatalog["plans"].([]any) {
+		plan := maps.Clone(p.(map[string]any))
+		if plan["planCode"] == "vps-2025-model1" {
+			plan["addonFamilies"] = families
+		}
+		plans = append(plans, plan)
+	}
+	catalog["plans"] = plans
+	return catalog
+}
+
+// Every addon family of the VPS catalog is exclusive: order.options holds one
+// option of a family at most.
+func TestVPSResourceModifyPlanChecksExclusiveFamilies(t *testing.T) {
+	api, _ := vpsTestOrderAPI(t)
+	resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, map[string]attr.Value{
+		"order": vpsTestOrderConfig(vpsTestOptionsSet(
+			"option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1", "option-storage-local-2025-model1",
+		)),
+	}))
+	errs := resp.Diagnostics.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), resp.Diagnostics)
+	}
+	d, ok := errs[0].(diag.DiagnosticWithPath)
+	if !ok || d.Path().String() != "order.options" || d.Summary() != "Too many options of one family" {
+		t.Errorf("unexpected error %v", errs[0])
+	}
+	want := `Plan vps-2025-model1 takes one option of family automatedBackup at most, but order.options holds "option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1"`
+	if errs[0].Detail() != want {
+		t.Errorf("got detail %q, want %q", errs[0].Detail(), want)
+	}
+}
+
+// options.auto_backup needs an option of the automated backup family in the
+// order: the VPS delivered without it reads no automated backup, which
+// Terraform would take for an inconsistent result.
+func TestVPSResourceModifyPlanChecksAutoBackup(t *testing.T) {
+	optional := func(family map[string]any) map[string]any {
+		if family["name"] == "automatedBackup" {
+			family["mandatory"] = false
+		}
+		return family
+	}
+	absent := func(family map[string]any) map[string]any {
+		if family["name"] == "automatedBackup" {
+			return nil
+		}
+		return family
+	}
+	autoBackup := types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+		"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}),
+	})
+	for name, tc := range map[string]struct {
+		catalog map[string]any
+		options []string
+		backup  attr.Value
+		want    []string // summary: detail
+	}{
+		"ordered": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-auto-backup-2025-7-model1", "option-storage-local-2025-model1"},
+			backup:  autoBackup,
+		},
+		"not requested": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  types.ObjectNull(vpsOptionsAttrTypes()),
+		},
+		"not ordered": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want: []string{"Automated backup not ordered: options.auto_backup needs the automated backup of the VPS: order one option of family automatedBackup in order.options, or remove options.auto_backup. " +
+				"Possible options: option-auto-backup-2025-1-model1, option-auto-backup-2025-7-model1"},
+		},
+		"no automated backup": {
+			catalog: vpsTestCatalogWithFamilies(absent),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want:    []string{"No automated backup for this plan: Plan vps-2025-model1 has no automated backup option: remove options.auto_backup"},
+		},
+		// The mandatory family already tells it.
+		"mandatory family": {
+			catalog: vpsTestCatalog,
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want: []string{"Option required for this plan: Plan vps-2025-model1 requires one option of family automatedBackup in order.options. " +
+				"Possible options: option-auto-backup-2025-1-model1, option-auto-backup-2025-7-model1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := vpsTestOrderAPI(t)
+			api.set("/1.0/order/catalog/public/vps", tc.catalog)
+			resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, map[string]attr.Value{
+				"order":   vpsTestOrderConfig(vpsTestOptionsSet(tc.options...)),
+				"options": tc.backup,
+			}))
+			var got []string
+			for _, d := range resp.Diagnostics.Errors() {
+				got = append(got, d.Summary()+": "+d.Detail())
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got errors %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// Create checks it again: nothing is ordered.
+	t.Run("create", func(t *testing.T) {
+		api, _ := vpsTestOrderAPI(t)
+		api.set("/1.0/order/catalog/public/vps", vpsTestCatalogWithFamilies(optional))
+		resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+			"order": vpsTestOrderPlan(vpsTestOptionsSet("option-storage-local-2025-model1")),
+			"options": types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+				"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{
+					"cron": ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+				}),
+			}),
+		}))
+		errs := resp.Diagnostics.Errors()
+		if len(errs) != 1 || errs[0].Summary() != "Automated backup not ordered" {
+			t.Fatalf("got errors %v, want the automated backup not ordered", resp.Diagnostics)
+		}
+		if got := api.count("POST /1.0/order/cart"); got != 0 {
+			t.Errorf("POST /order/cart called %d times, want 0", got)
+		}
+	})
 }
 
 // At apply time, an order the configuration leaves out is unknown in the

@@ -186,6 +186,31 @@ func TestUpgradeVPSStateV0Ordered(t *testing.T) {
 	}
 }
 
+// order.options is a set: a plan code ordered twice is kept once.
+func TestUpgradeVPSStateV0DuplicatePlanOption(t *testing.T) {
+	var v0 map[string]any
+	if err := json.Unmarshal([]byte(vpsTestV0OrderedState), &v0); err != nil {
+		t.Fatal(err)
+	}
+	option := func(code string) map[string]any {
+		return map[string]any{"configuration": []any{}, "duration": "P1M", "plan_code": code, "pricing_mode": "default", "quantity": 1}
+	}
+	v0["plan_option"] = []any{option("option-disk-100"), option("option-snapshot"), option("option-disk-100")}
+	raw, err := json.Marshal(v0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := vpsTestUpgrade(t, string(raw))
+	var options []string
+	if diags := state.GetAttribute(context.Background(), path.Root("order").AtName("options"), &options); diags.HasError() {
+		t.Fatalf("reading order.options: %v", diags)
+	}
+	slices.Sort(options)
+	if want := []string{"option-disk-100", "option-snapshot"}; !slices.Equal(options, want) {
+		t.Errorf("order.options = %q, want %q", options, want)
+	}
+}
+
 // An empty plan_option gives a null order.options.
 func TestUpgradeVPSStateV0NoPlanOption(t *testing.T) {
 	var v0 map[string]any

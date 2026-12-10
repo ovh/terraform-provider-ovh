@@ -20,10 +20,16 @@ const (
 	vpsOrderConfigurationImage      = "vps_os"
 )
 
-// vpsOrderFamilyImage is the addon family of the image, mandatory in the
-// catalog. It is not checked in order.options: the cart adds the option of the
-// image from the vps_os configuration.
-const vpsOrderFamilyImage = "os"
+// Addon families of a VPS plan read by the provider.
+const (
+	// vpsOrderFamilyImage is the addon family of the image, mandatory in the
+	// catalog. It is not checked in order.options: the cart adds the option of
+	// the image from the vps_os configuration.
+	vpsOrderFamilyImage = "os"
+	// vpsOrderFamilyAutoBackup is the addon family of the automated backup,
+	// which options.auto_backup needs at the order.
+	vpsOrderFamilyAutoBackup = "automatedBackup"
+)
 
 // vpsOrderCatalog is the part of GET /order/catalog/public/vps used to order a
 // VPS.
@@ -37,6 +43,7 @@ type vpsOrderCatalog struct {
 		AddonFamilies []struct {
 			Name      string   `json:"name"`
 			Mandatory bool     `json:"mandatory"`
+			Exclusive bool     `json:"exclusive"`
 			Addons    []string `json:"addons"`
 		} `json:"addonFamilies"`
 	} `json:"plans"`
@@ -44,19 +51,20 @@ type vpsOrderCatalog struct {
 
 // vpsOrderOffer holds the values a plan accepts in its order configurations:
 // the datacenter codes (vps_datacenter) and the image names (vps_os); the
-// plan codes of the options it can be ordered with (its addons); and the
-// addon families it cannot be ordered without, in the order of the catalog,
-// but the family of the image (vpsOrderFamilyImage).
+// plan codes of the options it can be ordered with (its addons); and its
+// addon families, in the order of the catalog.
 type vpsOrderOffer struct {
 	Datacenters, Images, Options []string
-	Mandatory                    []vpsOrderFamily
+	Families                     []vpsOrderFamily
 }
 
-// vpsOrderFamily is an addon family of a plan: its name and the plan codes of
-// its options.
+// vpsOrderFamily is an addon family of a plan: its name, the plan codes of its
+// options, whether the plan cannot be ordered without one of them (mandatory),
+// and whether it takes one of them at most (exclusive).
 type vpsOrderFamily struct {
-	Name    string
-	Options []string
+	Name                 string
+	Options              []string
+	Mandatory, Exclusive bool
 }
 
 // vpsOrderOfferFor reads the order configurations of a VPS plan in the public
@@ -83,9 +91,9 @@ func vpsOrderOfferFor(ctx context.Context, client *ovhwrap.Client, subsidiary, p
 		}
 		for _, family := range plan.AddonFamilies {
 			offer.Options = append(offer.Options, family.Addons...)
-			if family.Mandatory && family.Name != vpsOrderFamilyImage {
-				offer.Mandatory = append(offer.Mandatory, vpsOrderFamily{Name: family.Name, Options: family.Addons})
-			}
+			offer.Families = append(offer.Families, vpsOrderFamily{
+				Name: family.Name, Options: family.Addons, Mandatory: family.Mandatory, Exclusive: family.Exclusive,
+			})
 		}
 		return offer, nil
 	}
@@ -170,11 +178,12 @@ func vpsOrderModel(ctx context.Context, planCode, datacenterCode, imageName, dur
 // vpsOrderImageForImageId returns the image to order a VPS installed from an
 // image_id with: the order catalog only knows image names, and the VPS is
 // reinstalled from image_id once delivered. It is the first image of the
-// catalog that takes no paid option: Windows images and the variants such as
-// "AlmaLinux 8 - cPanel" or "Debian 12 - Plesk" take a license.
+// catalog that takes no paid option: Windows and CloudLinux images, and the
+// variants such as "AlmaLinux 8 - cPanel" or "Debian 12 - Plesk", take a
+// license.
 func vpsOrderImageForImageId(images []string) (string, bool) {
 	for _, image := range images {
-		if !strings.Contains(image, "Windows") && !strings.Contains(image, " - ") {
+		if !strings.Contains(image, "Windows") && !strings.Contains(image, "CloudLinux") && !strings.Contains(image, " - ") {
 			return image, true
 		}
 	}
