@@ -195,6 +195,49 @@ func TestVPSPostActionRetriesConflict(t *testing.T) {
 		}
 	})
 
+	// API v1 also answers 403 while another task runs on the VPS, as after the
+	// change of the netboot mode.
+	t.Run("running tasks then task", func(t *testing.T) {
+		api := newVPSTestAPI()
+		calls := 0
+		api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
+			calls++
+			if calls == 1 {
+				return vpsTestStatus{code: http.StatusForbidden, message: "Action not available while there are running tasks on the VPS"}
+			}
+			return map[string]any{"id": 42, "type": "rebootVm", "state": "todo"}
+		})
+		config := vpsTestClient(t, api)
+
+		task, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if got := api.count("POST " + vpsTestBase + "/reboot"); got != 2 {
+			t.Errorf("got %d calls, want 2", got)
+		}
+		if task.Id != 42 {
+			t.Errorf("got task %+v", *task)
+		}
+	})
+
+	// Any other 403 is an error at once.
+	t.Run("forbidden", func(t *testing.T) {
+		api := newVPSTestAPI()
+		api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {
+			return vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}
+		})
+		config := vpsTestClient(t, api)
+
+		_, err := vpsPostAction(context.Background(), config.OVHClient, "/vps/"+vpsTestId+"/reboot", nil, time.Now().Add(time.Minute))
+		if err == nil || !strings.Contains(err.Error(), "403") {
+			t.Fatalf("got error %v, want one with 403", err)
+		}
+		if got := api.count("POST " + vpsTestBase + "/reboot"); got != 1 {
+			t.Errorf("got %d calls, want 1", got)
+		}
+	})
+
 	t.Run("other error", func(t *testing.T) {
 		api := newVPSTestAPI()
 		api.handle("POST "+vpsTestBase+"/reboot", func([]byte) any {

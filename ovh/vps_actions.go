@@ -10,10 +10,12 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
+	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
 )
 
@@ -32,13 +34,33 @@ type vpsV1Power struct {
 	NetbootMode string `json:"netbootMode"` // local or rescue
 }
 
+// vpsTaskRunning tells whether err is the answer of API v1 while another task
+// runs on the VPS: 409, or 403 "Action not available while there are running
+// tasks on the VPS". Any other 403, such as a call the key is not granted, is
+// not.
+func vpsTaskRunning(err error) bool {
+	var apiErr *ovh.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	switch apiErr.Code {
+	case http.StatusConflict:
+		return true
+	case http.StatusForbidden:
+		return strings.Contains(strings.ToLower(apiErr.Message), "running tasks")
+	}
+	return false
+}
+
 // vpsCallRetryingConflict calls call, a call to an API v1 route of a VPS,
-// until it does not answer 409: API v1 answers 409 while another task runs on
-// the VPS. The call is tried again every vpsPollInterval until deadline.
+// until API v1 no longer answers that another task runs on the VPS
+// (vpsTaskRunning): 409, or 403 "Action not available while there are running
+// tasks on the VPS". The call is tried again every vpsPollInterval until
+// deadline.
 func vpsCallRetryingConflict(ctx context.Context, deadline time.Time, call func() error) error {
 	for {
 		err := call()
-		if vpsAPIStatus(err) != http.StatusConflict {
+		if !vpsTaskRunning(err) {
 			return err
 		}
 		if time.Now().Add(vpsPollInterval).After(deadline) {
