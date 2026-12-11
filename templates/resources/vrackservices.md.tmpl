@@ -46,6 +46,14 @@ Dedicated servers can netboot from a vRack Services: the `dhcp` of a service ran
 
 The netboot state is exposed in `current_state.services.service_range[]`, through `dhcp` and `dhcp_configuration_status` (`READY` once at least one interface is associated, `DRAFT` otherwise).
 
+## Destroy
+
+`terraform destroy` terminates the vRack Services, whatever its configuration.
+
+- Before the termination, the provider removes every service endpoint of the vRack Services, including those added outside Terraform. Otherwise the terminated vRack Services would keep its managed services attached, and they could not be attached to another vRack Services until it is deleted. The plan of the destroy shows a warning when service endpoints are configured: the managed services attached to them lose their private connectivity.
+- The subscribed BGP option is terminated along with the vRack Services.
+- The vRack association is not removed by this resource. When it is managed by `ovh_vrack_vrackservices` in the same configuration, Terraform removes it first. Otherwise, the terminated vRack Services stays attached to its vRack until it is deleted, and no other vRack Services can be attached to that vRack in the meantime: remove the association first.
+
 ## Upgrading from the previous schema
 
 The `ovh_vrackservices` schema follows the vRack Services API revision that adds BGP. An existing configuration must be rewritten, but the Vrack Services is neither replaced nor updated.
