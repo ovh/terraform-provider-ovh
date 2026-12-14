@@ -10,7 +10,7 @@ The complete changelog can be found [here](https://github.com/ovh/terraform-prov
 
 ## Recommended upgrade path
 
-Every replacement listed in this guide already exists in the latest v2 release, with two exceptions that go with the version bump: the removal of `email` from `ovh_cloud_project_alerting` and the new layout of `ovh_vrackservices`. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
+Every replacement listed in this guide already exists in the latest v2 release, with three exceptions that go with the version bump: the removal of `email` from `ovh_cloud_project_alerting`, the new layout of `ovh_vrackservices`, and the rewrite of `ovh_vps` and `ovh_vpss`. Update the configuration while still on v2, so that `terraform plan` can confirm the change before the major version bump:
 
 1. Upgrade to the latest v2 release (`version = "~> 2.27"`) and run `terraform plan`: it should show no change.
 2. Apply the configuration changes described below, one section at a time, and run `terraform plan` after each of them. A plan that replaces or destroys a resource means a mapping is wrong: fix the configuration before going further.
@@ -298,3 +298,103 @@ output "volume_regions" {
 ```
 
 ~> `availability_zone` is null when the resource has no availability zone, as in a 1-AZ region. Compare it with `null`, not with an empty string.
+
+## `ovh_vps` and `ovh_vpss`: rewritten on the VPS API v2 schema
+
+v3 rewrites the `ovh_vps` resource and the `ovh_vps` and `ovh_vpss` data sources on the VPS API v2 schema. The settings you request are at the root (`display_name`, `power_state`, `region`, `installation`, `options`), what the VPS runs is in `current_state`, and the VPS is identified by `id`, its service name. Reading a VPS that does not exist or whose service is expired fails, where v2 returned an empty `id`.
+
+~> The new schema only exists in v3, so the configuration cannot be rewritten beforehand: rewrite it in the same change as the version bump of step 3.
+
+### Data sources
+
+| v2 | v3 |
+|---|---|
+| `service_name` (argument of `ovh_vps`) | `id` |
+| `id`, `name` | `id` |
+| `displayname` | `current_state.display_name` |
+| `state` | `current_state.power_state` (values below) |
+| `vcore`, `memory` | `current_state.model.vcpus`, `current_state.model.ram` (MB) |
+| `ips` | `current_state.ip_addresses[*].ip` |
+| `datacenter.name`, `datacenter.longname`, `zone` | `region`, an OVHcloud region code such as `eu-west-gra` |
+| `urn` | `iam.urn` |
+| `netbootmode` | Removed: a VPS in rescue mode reads `current_state.power_state = "RESCUE"` |
+| `type`, `cluster`, `keymap`, `slamonitoring`, `offertype`, `model` | Removed |
+| `result` (of `ovh_vpss`) | `vps[*].id`; each element of `vps` has the attributes of `ovh_vps` |
+
+| v2 `state` | `current_state.power_state` | `power_state` |
+|---|---|---|
+| `running`, `backuping` | `ACTIVE` | `ACTIVE` |
+| `stopped` | `SHUTOFF` | `SHUTOFF` |
+| `rescued` | `RESCUE` | `RESCUE` |
+| `installing`, `rebooting`, `stopping`, `upgrading`, `maintenance` | `UNKNOWN` | null |
+
+### Resource
+
+The state is migrated automatically by the first `terraform plan`: the VPS keeps its `id` and is not imported again.
+
+| v2 | v3 |
+|---|---|
+| `service_name`, `id`, `name` | `id` (import identifier unchanged) |
+| `plan[0].plan_code` | `plan_code` |
+| `plan[0].configuration` `vps_datacenter` (or `zone`, `zone_type`), `zone` | `region` |
+| `plan[0].configuration` `vps_os` | `installation.from.image_name` |
+| `image_id` | `installation.from.image_id` |
+| `plan[0].duration`, `plan[0].pricing_mode` | `order.duration`, `order.pricing_mode` |
+| `plan_option` | `order.options`, the plan codes of the options (see the resource page for the mandatory addon families) |
+| `public_ssh_key` | `installation.ssh_key` |
+| `do_not_send_password` | `installation.send_password_by_email`, inverted |
+| `state` | `power_state`, with the values above |
+| `vcore`, `memory_limit`, `model.*` | `current_state.model` (`vcpus`, `ram`, `disk`) |
+| `display_name`, `iam`, `order.order_id` | Unchanged |
+| `ovh_subsidiary` | Removed: the subsidiary of your account is used |
+| `plan[0].item_id`, `plan[0].quantity`, `order.date`, `order.expiration_date`, `order.details`, `netboot_mode`, `cluster`, `keymap`, `sla_monitoring`, `monitoring_ip_blocks`, `offer_type` | Removed |
+
+```terraform
+# v2
+resource "ovh_vps" "web" {
+  display_name         = "web"
+  ovh_subsidiary       = data.ovh_me.my_account.ovh_subsidiary
+  public_ssh_key       = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample user@laptop"
+  do_not_send_password = true
+
+  plan = [
+    {
+      duration     = "P1M"
+      plan_code    = "vps-2025-model1"
+      pricing_mode = "default"
+
+      configuration = [
+        {
+          label = "vps_datacenter"
+          value = "GRA"
+        },
+        {
+          label = "vps_os"
+          value = "Debian 12"
+        }
+      ]
+    }
+  ]
+}
+```
+
+```terraform
+# v3
+resource "ovh_vps" "web" {
+  plan_code    = "vps-2025-model1"
+  region       = "eu-west-gra"
+  display_name = "web"
+
+  installation = {
+    from = {
+      image_name = "Debian 12"
+    }
+    ssh_key                = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample user@laptop"
+    send_password_by_email = false
+  }
+}
+```
+
+!> Check the first `terraform plan` after the upgrade. When `plan_code` or `region` differ from the state, Terraform replaces the VPS: it terminates it and orders a new one. Copy them from `terraform state show`: for a VPS that v2 ordered, the state keeps the plan of its order, even when the VPS changed plan since. A difference of `installation.from`, `installation.ssh_key` or `installation.post_installation_script` reinstalls the VPS, which erases its disk: set `installation.from.image_name` to the value of the state to keep the VPS as it is.
+
+~> Your consumer key needs the access rules `GET /vps` and `GET /vps/*`, `GET /location` to read the region (without it, `region` is null, with a warning), and, for a VPS that v2 imported, `GET /services` and `GET /services/*`. Access rules do not include the API version.
