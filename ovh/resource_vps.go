@@ -27,9 +27,10 @@ import (
 )
 
 var (
-	_ resource.ResourceWithConfigure   = (*vpsResource)(nil)
-	_ resource.ResourceWithImportState = (*vpsResource)(nil)
-	_ resource.ResourceWithModifyPlan  = (*vpsResource)(nil)
+	_ resource.ResourceWithConfigure      = (*vpsResource)(nil)
+	_ resource.ResourceWithImportState    = (*vpsResource)(nil)
+	_ resource.ResourceWithModifyPlan     = (*vpsResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*vpsResource)(nil)
 )
 
 // vpsPollDelay and vpsPollInterval pace the waits for the order and for the
@@ -38,6 +39,12 @@ var (
 	vpsPollDelay    = 10 * time.Second
 	vpsPollInterval = 30 * time.Second
 )
+
+// vpsSettingsPendingHint ends the error of a setting Create could not apply
+// once the VPS was delivered.
+const vpsSettingsPendingHint = "The VPS is delivered and kept in the state. " +
+	"Terraform marks the resource as tainted: run terraform untaint on it, so that the next apply does not terminate the VPS and order a new one, " +
+	"then terraform apply to apply the settings left."
 
 // vpsDeliveryPendingHint ends the errors of Create after the payment: a
 // delivery that did not end in time, an interruption, or an API error.
@@ -87,14 +94,36 @@ func (r *vpsResource) ImportState(ctx context.Context, req resource.ImportStateR
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-// ModifyPlan refuses, when the VPS is to be created, the settings that only an
-// update of the ordered VPS could apply: an error after the payment would
-// leave a VPS that differs from its configuration. It also checks in the
-// catalog that the VPS can be ordered: Terraform plans a replacement with a
-// null state, and a replacement that cannot be ordered must fail before Delete
-// terminates the VPS. Values unknown at plan time are checked by Create.
+// ValidateConfig refuses send_password_by_email set to false without an SSH
+// key: API v1 only applies doNotSendPassword with a key, and the password would
+// be the only way to log in.
+func (r *vpsResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	installation := path.Root("installation")
+	var send types.Bool
+	var sshKey ovhtypes.TfStringValue
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, installation.AtName("send_password_by_email"), &send)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, installation.AtName("ssh_key"), &sshKey)...)
+	if resp.Diagnostics.HasError() || send.IsNull() || send.IsUnknown() || send.ValueBool() || !sshKey.IsNull() {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(installation.AtName("send_password_by_email"),
+		"SSH key needed",
+		"Setting send_password_by_email to false needs installation.ssh_key: without an SSH key, the password is the only way to log in",
+	)
+}
+
+// ModifyPlan, when the VPS is to be created, checks in the catalog that it can
+// be ordered: Terraform plans a replacement with a null state, and a
+// replacement that cannot be ordered must fail before Delete terminates the
+// VPS. Values unknown at plan time are checked by Create. An image_id can only
+// be checked once the VPS is delivered. When the VPS exists, see
+// modifyUpdatePlan.
 func (r *vpsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if !req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	if !req.State.Raw.IsNull() {
+		r.modifyUpdatePlan(ctx, req, resp)
 		return
 	}
 	var config VPSResourceModel
@@ -102,29 +131,31 @@ func (r *vpsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanReq
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(config.createRefusals()...)
 
 	known := func(value attr.Value) bool { return value != nil && !value.IsNull() && !value.IsUnknown() }
 	if r.config == nil || !known(config.PlanCode) ||
 		!known(vpsAttributeAt(config.Location, "region")) ||
-		!known(vpsAttributeAt(config.Installation, "from", "image_name")) {
+		(!known(vpsAttributeAt(config.Installation, "from", "image_name")) && !known(vpsAttributeAt(config.Installation, "from", "image_id"))) {
 		return
 	}
 	_, diags := r.checkOrderable(ctx, &config)
 	resp.Diagnostics.Append(diags...)
 }
 
+// Create orders the VPS, waits for its delivery, then applies the settings the
+// order does not take (applyChanges), all within the create timeout. The
+// installation settings reinstall the VPS once delivered: installation_pending
+// is set from the order until the reinstallation is done, so that the next
+// plan reinstalls the VPS when Create ends before.
 func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var data VPSResourceModel
+	var plan, data VPSResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	// The plan holds the values of the variables unknown at plan time.
-	resp.Diagnostics.Append(data.createRefusals()...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	// One deadline for the order, the delivery and the settings.
+	deadline := time.Now().Add(data.timeout("create", vpsCreateTimeout))
 
 	order, diags := r.orderFor(ctx, &data)
 	resp.Diagnostics.Append(diags...)
@@ -136,21 +167,45 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 		return
 	}
 	resp.Diagnostics.Append(resp.Private.SetKey(ctx, vpsPrivateNotReadYet, []byte("true"))...)
+	// Terraform installs the VPS: a null key or script in the state means
+	// none. The installation the order does not take is pending until the
+	// reinstallation that applies it.
+	flags := vpsPrivateFlags{installationKnown: true, installationPending: data.installationAfterOrder()}
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, vpsPrivateInstallationKnown, []byte("true"))...)
+	if flags.installationPending {
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, vpsPrivateInstallationPending, []byte("true"))...)
+	}
 
 	// Saved before the delivery, so that a timeout keeps the order.
 	duration, pricingMode := data.orderTerms()
+	options, ok := vpsAttributeAt(data.Order, "options").(types.Set)
+	if !ok || options.IsUnknown() {
+		options = types.SetNull(types.StringType)
+	}
 	data.Order = types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
 		"duration":     tfStr(duration),
 		"pricing_mode": tfStr(pricingMode),
 		"order_id":     types.Int64Value(order.Order.OrderId.ValueInt64()),
+		"options":      options,
 	})
 	resp.Diagnostics.Append(vpsSetState(ctx, &resp.State, &data, tftypes.NewValue(req.Plan.Raw.Type(), nil))...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	resp.Diagnostics.Append(vpsTellToUntaint(r.deliver(ctx, &data, &resp.State))...)
+	resp.Diagnostics.Append(vpsTellToUntaint(r.deliver(ctx, &data, &resp.State, deadline), vpsDeliveryPendingHint)...)
 	resp.Diagnostics.Append(vpsForgetNotReadYet(ctx, &data, resp.Private)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	changes := vpsPlannedChanges(plan, data, flags)
+	if changes.empty() {
+		return
+	}
+	prior := resp.State.Raw.Copy()
+	resp.Diagnostics.Append(vpsTellToUntaint(r.applyChanges(ctx, &data, plan, changes, deadline, resp.Private), vpsSettingsPendingHint)...)
+	resp.Diagnostics.Append(vpsSetState(ctx, &resp.State, &data, prior)...)
 }
 
 // vpsPrivateNotReadYet is the key of the resource private state that holds
@@ -172,11 +227,24 @@ func vpsForgetNotReadYet(ctx context.Context, data *VPSResourceModel, private in
 	return private.SetKey(ctx, vpsPrivateNotReadYet, nil)
 }
 
-// vpsTellToUntaint adds vpsDeliveryPendingHint to the errors of diags that do
-// not already tell what to do with the resource. After the payment, Terraform
+// installationAfterOrder tells whether the configuration installs the VPS
+// otherwise than the order does, which takes only an image name: a
+// reinstallation once it is delivered applies it. Values unknown at plan time
+// are known here.
+func (m *VPSResourceModel) installationAfterOrder() bool {
+	set := func(value attr.Value) bool { return value != nil && !value.IsNull() && !value.IsUnknown() }
+	send, _ := vpsAttributeAt(m.Installation, "send_password_by_email").(types.Bool)
+	return set(vpsAttributeAt(m.Installation, "from", "image_id")) ||
+		set(vpsAttributeAt(m.Installation, "ssh_key")) ||
+		set(vpsAttributeAt(m.Installation, "post_installation_script")) ||
+		(set(send) && !send.ValueBool())
+}
+
+// vpsTellToUntaint adds hint, which tells to untaint the resource, to the
+// errors of diags that do not already tell what to do with the resource. After the payment, Terraform
 // marks the resource as tainted on any error: without terraform untaint, the
 // next apply terminates the VPS and orders a new one.
-func vpsTellToUntaint(diags diag.Diagnostics) diag.Diagnostics {
+func vpsTellToUntaint(diags diag.Diagnostics, hint string) diag.Diagnostics {
 	out := make(diag.Diagnostics, 0, len(diags))
 	for _, d := range diags {
 		if d.Severity() != diag.SeverityError ||
@@ -184,7 +252,7 @@ func vpsTellToUntaint(diags diag.Diagnostics) diag.Diagnostics {
 			out = append(out, d)
 			continue
 		}
-		detail := strings.TrimSpace(d.Detail() + "\n\n" + vpsDeliveryPendingHint)
+		detail := strings.TrimSpace(d.Detail() + "\n\n" + hint)
 		if withPath, ok := d.(diag.DiagnosticWithPath); ok {
 			out = append(out, diag.NewAttributeErrorDiagnostic(withPath.Path(), d.Summary(), detail))
 			continue
@@ -235,24 +303,173 @@ func (r *vpsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 	resp.Diagnostics.Append(vpsForgetNotReadYet(ctx, &data, resp.Private)...)
 }
 
-// Update records the changes that leave the VPS as it is
-// (vpsChangeWithoutEffect), and refuses any other.
+// modifyUpdatePlan, when the plan reinstalls the VPS, warns that its disk is
+// erased, and checks that the VPS can be installed from the image. The image
+// the configuration does not set (image_id or image_name) is planned null: the
+// VPS is reinstalled from the configured one, and the state does not keep the
+// other one of the former image. While the installation requested at the
+// order is pending, current_state is planned unknown, so that Terraform calls
+// Update, which reinstalls the VPS.
+//
+// When the reinstallation depends on a value unknown at plan time, it warns
+// that the apply may reinstall the VPS, and plans unknown the image the
+// configuration does not set: the plan made at apply time sets it null when it
+// reinstalls the VPS, or keeps it.
+func (r *vpsResource) modifyUpdatePlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	var plan, state, config VPSResourceModel
+	resp.Diagnostics.Append(resp.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	flags, diags := vpsReadPrivate(ctx, req.Private)
+	resp.Diagnostics.Append(diags...)
+	// An order not delivered yet: Update refuses any change. A replacement:
+	// Terraform plans the new VPS again from a null state, and the VPS of the
+	// state is terminated, not reinstalled.
+	if resp.Diagnostics.HasError() || state.Id.IsNull() || vpsReplaced(plan, state) {
+		return
+	}
+	resp.Diagnostics.Append(vpsWarnOrderChanged(state.Id.ValueString(), config.Order, state.Order)...)
+	certain := vpsPlannedChanges(plan, state, flags).Rebuild != nil
+	possible := vpsInstallationChanged(plan.Installation, state.Installation, config.Installation, flags.installationKnown)
+	if !certain && !possible {
+		return
+	}
+
+	from := path.Root("installation").AtName("from")
+	configured := func(name string) bool {
+		value := vpsAttributeAt(config.Installation, "from", name)
+		return value != nil && !value.IsNull()
+	}
+	other := vpsTfStringPtr(nil)
+	if !certain {
+		other = ovhtypes.TfStringValue{StringValue: types.StringUnknown()}
+	}
+	switch {
+	case configured("image_name") && !configured("image_id"):
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, from.AtName("image_id"), other)...)
+	case configured("image_id") && !configured("image_name"):
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, from.AtName("image_name"), other)...)
+	}
+	resp.Diagnostics.Append(resp.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	id := state.Id.ValueString()
+	switch {
+	case flags.installationPending:
+		resp.Diagnostics.AddWarning("The VPS is reinstalled",
+			"The installation requested when the VPS was ordered is not applied yet: this apply reinstalls the VPS, which erases its disk")
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("current_state"), types.ObjectUnknown(vpsCurrentStateAttrTypes()))...)
+	case certain:
+		resp.Diagnostics.AddWarning("The VPS is reinstalled", fmt.Sprintf("This apply reinstalls VPS %s, which erases its disk", id))
+	default:
+		resp.Diagnostics.AddWarning("The VPS may be reinstalled",
+			fmt.Sprintf("This apply may reinstall VPS %s, which erases its disk: installation depends on values known only at apply time", id))
+		// Update checks the image, if it reinstalls the VPS.
+		return
+	}
+
+	rebuild := vpsPlannedChanges(plan, state, flags).Rebuild
+	if r.config == nil || (rebuild.ImageId == nil && rebuild.ImageName == nil) {
+		// An image unknown at plan time is checked by Update.
+		return
+	}
+	_, diags = vpsRebuildImageId(ctx, r.config.OVHClient, id, rebuild)
+	resp.Diagnostics.Append(diags...)
+}
+
+// vpsWarnOrderChanged warns when the configuration changes an order setting of
+// a VPS already ordered: the order settings are only used to order the VPS, so
+// Update only records them (vpsChangeWithoutEffect). Only a setting the
+// configuration sets, known, counts: the defaults of duration and pricing_mode
+// do not, so that a VPS imported without an order block does not warn. A null
+// state counts as different.
+func vpsWarnOrderChanged(id string, config, state types.Object) diag.Diagnostics {
+	var changed []string
+	for _, name := range []string{"options", "duration", "pricing_mode"} {
+		value := vpsAttributeAt(config, name)
+		if value == nil || value.IsNull() || value.IsUnknown() {
+			continue
+		}
+		if prior := vpsAttributeAt(state, name); prior == nil || !value.Equal(prior) {
+			changed = append(changed, "order."+name)
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	verb := "changes"
+	if len(changed) > 1 {
+		verb = "change"
+	}
+	detail := fmt.Sprintf("%s %s after VPS %s is ordered: the order settings are used only to order the VPS, so this apply orders nothing and changes nothing on the VPS.",
+		vpsJoinNames(changed), verb, id)
+	if changed[0] == "order.options" {
+		detail += " Order an option from the OVHcloud Control Panel."
+	}
+	var diags diag.Diagnostics
+	diags.AddAttributeWarning(path.Root("order"), "The order settings are not applied", detail)
+	return diags
+}
+
+// vpsJoinNames joins names as an English list: "a", "a and b", "a, b and c".
+func vpsJoinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// vpsReplaced tells whether the plan replaces the VPS of state: plan_code or
+// location.region, known in the state, differs in the plan, the test of
+// vpsRequiresReplaceIfPriorKnown. The resource ModifyPlan cannot read the
+// replacement the attribute plan modifiers ask for.
+func vpsReplaced(plan, state VPSResourceModel) bool {
+	differs := func(planned, prior attr.Value) bool {
+		return prior != nil && !prior.IsNull() && !prior.IsUnknown() && (planned == nil || !planned.Equal(prior))
+	}
+	return differs(plan.PlanCode, state.PlanCode) ||
+		differs(vpsAttributeAt(plan.Location, "region"), vpsAttributeAt(state.Location, "region"))
+}
+
+// Update applies the changes of the plan through the API v1 actions
+// (applyChanges), within the update timeout. Changes without effect
+// (vpsChangeWithoutEffect) are only recorded. The state is set even on an
+// error: it holds the steps done.
 func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	if vpsUpdatePlanned(req.Plan.Raw, req.State.Raw, req.Config.Raw) {
+	var plan, data VPSResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	flags, diags := vpsReadPrivate(ctx, req.Private)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	changes := vpsPlannedChanges(plan, data, flags)
+	if changes.empty() {
+		raw, err := vpsResolveUnknowns(req.Plan.Raw, req.State.Raw)
+		if err != nil {
+			resp.Diagnostics.AddError("Error updating the state of the VPS", err.Error())
+			return
+		}
+		resp.State.Raw = raw
+		return
+	}
+	if data.Id.IsNull() {
 		resp.Diagnostics.AddError(
-			"Updating a VPS is not supported yet",
-			"This version of the provider only records, without calling the API, the changes of timeouts, order, installation.send_password_by_email, "+
-				"and the values the state has none of, as after an import. Set the other attributes back to their value in the state.",
+			"The VPS is not delivered yet",
+			fmt.Sprintf("The VPS of order %s is not delivered yet, so it cannot be updated. "+
+				"Run terraform untaint on the resource if Terraform marked it as tainted, and apply again once the VPS is delivered.",
+				vpsAttributeAt(data.Order, "order_id")),
 		)
 		return
 	}
 
-	raw, err := vpsResolveUnknowns(req.Plan.Raw, req.State.Raw)
-	if err != nil {
-		resp.Diagnostics.AddError("Error updating the state of the VPS", err.Error())
-		return
-	}
-	resp.State.Raw = raw
+	deadline := time.Now().Add(plan.timeout("update", vpsUpdateTimeout))
+	resp.Diagnostics.Append(r.applyChanges(ctx, &data, plan, changes, deadline, resp.Private)...)
+	resp.Diagnostics.Append(vpsSetState(ctx, &resp.State, &data, req.State.Raw)...)
 }
 
 func (r *vpsResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -298,46 +515,6 @@ func (r *vpsResource) Delete(ctx context.Context, req resource.DeleteRequest, re
 	}
 }
 
-// createRefusals refuses the settings that ordering a VPS cannot apply. Only
-// known values count: a value unknown at plan time is checked again by Create.
-func (m *VPSResourceModel) createRefusals() diag.Diagnostics {
-	var diags diag.Diagnostics
-	refuse := func(p path.Path, name string) {
-		diags.AddAttributeError(p,
-			"Not supported when creating a VPS",
-			fmt.Sprintf("Setting %s when creating a VPS is not supported yet", name),
-		)
-	}
-	set := func(value attr.Value) bool {
-		return value != nil && !value.IsNull() && !value.IsUnknown()
-	}
-
-	installation := path.Root("installation")
-	if set(vpsAttributeAt(m.Installation, "from", "image_id")) {
-		refuse(installation.AtName("from").AtName("image_id"), "installation.from.image_id")
-	}
-	if set(vpsAttributeAt(m.Installation, "ssh_key")) {
-		refuse(installation.AtName("ssh_key"), "installation.ssh_key")
-	}
-	if set(vpsAttributeAt(m.Installation, "post_installation_script")) {
-		refuse(installation.AtName("post_installation_script"), "installation.post_installation_script")
-	}
-	if send, ok := vpsAttributeAt(m.Installation, "send_password_by_email").(types.Bool); ok && set(send) && !send.ValueBool() {
-		refuse(installation.AtName("send_password_by_email"), "installation.send_password_by_email to false")
-	}
-	if set(m.PowerState) && m.PowerState.ValueString() != vpsDefaultPowerState {
-		refuse(path.Root("power_state"), "power_state to "+m.PowerState.ValueString())
-	}
-	if set(m.DisplayName) {
-		refuse(path.Root("display_name"), "display_name")
-	}
-	// Even empty: the VPS has no automated backup once delivered.
-	if set(vpsAttributeAt(m.Options, "auto_backup")) {
-		refuse(path.Root("options").AtName("auto_backup"), "options.auto_backup")
-	}
-	return diags
-}
-
 // orderTerms returns the duration and the pricing mode of the order, or their
 // defaults.
 func (m *VPSResourceModel) orderTerms() (duration, pricingMode string) {
@@ -355,12 +532,18 @@ func (m *VPSResourceModel) orderTerms() (duration, pricingMode string) {
 // catalog of the subsidiary of the account, and returns the order of the VPS.
 // Nothing is ordered yet.
 func (r *vpsResource) orderFor(ctx context.Context, m *VPSResourceModel) (*OrderModel, diag.Diagnostics) {
-	orderable, diags := r.checkOrderable(ctx, m)
+	checked := *m
+	if checked.Order.IsUnknown() {
+		// At apply time, an unknown order is one the configuration leaves out:
+		// no option is ordered.
+		checked.Order = types.ObjectNull(vpsOrderAttrTypes())
+	}
+	orderable, diags := r.checkOrderable(ctx, &checked)
 	if diags.HasError() {
 		return nil, diags
 	}
 	duration, pricingMode := m.orderTerms()
-	order, orderDiags := vpsOrderModel(ctx, orderable.planCode, orderable.datacenter, orderable.imageName, duration, pricingMode, orderable.subsidiary)
+	order, orderDiags := vpsOrderModel(ctx, orderable.planCode, orderable.datacenter, orderable.imageName, duration, pricingMode, orderable.subsidiary, orderable.options)
 	diags.Append(orderDiags...)
 	return order, diags
 }
@@ -368,11 +551,42 @@ func (r *vpsResource) orderFor(ctx context.Context, m *VPSResourceModel) (*Order
 // vpsOrderable is what the order of a VPS takes, once checked in the catalog.
 type vpsOrderable struct {
 	subsidiary, planCode, datacenter, imageName string
+	options                                     []string
+}
+
+// orderOptions returns the plan codes of order.options that are known, and
+// whether all of them are: an order, a set or a plan code unknown at plan
+// time is left to Create. A null order or set holds no option. The plan codes
+// are sorted, so that the cart takes them in a stable order.
+func (m *VPSResourceModel) orderOptions() (options []string, known bool) {
+	if m.Order.IsUnknown() {
+		return nil, false
+	}
+	set, ok := vpsAttributeAt(m.Order, "options").(types.Set)
+	if !ok || set.IsNull() {
+		return nil, true
+	}
+	if set.IsUnknown() {
+		return nil, false
+	}
+	known = true
+	for _, element := range set.Elements() {
+		option, ok := element.(types.String)
+		switch {
+		case !ok || option.IsUnknown():
+			known = false
+		case !option.IsNull():
+			options = append(options, option.ValueString())
+		}
+	}
+	slices.Sort(options)
+	return options, known
 }
 
 // checkOrderable checks in the order catalog of the subsidiary of the account
-// that the plan code of m can be ordered in its region with its image, without
-// ordering. ModifyPlan and Create share it.
+// that the plan code of m can be ordered in its region with its image and its
+// options, and that its options hold one of each mandatory addon family,
+// without ordering. ModifyPlan and Create share it.
 func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (*vpsOrderable, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	client := r.config.OVHClient
@@ -405,17 +619,113 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 		)
 	}
 	imageName := vpsStringAt(m.Installation, "from", "image_name")
-	if !slices.Contains(offer.Images, imageName) {
+	switch {
+	case imageName == "":
+		// Installed from image_id: the catalog only knows image names.
+		if _, ok := vpsOrderImageForImageId(offer.Images); !ok {
+			diags.AddAttributeError(path.Root("plan_code"),
+				"No image to order this plan with",
+				fmt.Sprintf("The order catalog has no image without paid option for plan %s, to order the VPS with before installing it from image_id. Images of the plan: %s",
+					planCode, strings.Join(offer.Images, ", ")),
+			)
+			break
+		}
+		imageName, _ = vpsOrderImageForImageId(offer.Images)
+	case !slices.Contains(offer.Images, imageName):
 		diags.AddAttributeError(path.Root("installation").AtName("from").AtName("image_name"),
 			"Image not available for this plan",
 			fmt.Sprintf("Plan %s cannot be ordered with image %q. Possible images: %s",
 				planCode, imageName, strings.Join(offer.Images, ", ")),
 		)
 	}
+	options, known := m.orderOptions()
+	var unknown []string
+	for _, option := range options {
+		if !slices.Contains(offer.Options, option) {
+			unknown = append(unknown, fmt.Sprintf("%q", option))
+		}
+	}
+	if len(unknown) > 0 {
+		possible := slices.Sorted(slices.Values(offer.Options))
+		diags.AddAttributeError(path.Root("order").AtName("options"),
+			"Option not available for this plan",
+			fmt.Sprintf("Plan %s cannot be ordered with option %s. Possible options: %s",
+				planCode, strings.Join(unknown, ", "), strings.Join(possible, ", ")),
+		)
+	}
+	diags.Append(vpsCheckOrderFamilies(planCode, offer.Families, options, known, m.Options)...)
 	if diags.HasError() {
 		return nil, diags
 	}
-	return &vpsOrderable{subsidiary: subsidiary, planCode: planCode, datacenter: datacenter, imageName: imageName}, diags
+	return &vpsOrderable{subsidiary: subsidiary, planCode: planCode, datacenter: datacenter, imageName: imageName, options: options}, diags
+}
+
+// vpsCheckOrderFamilies checks the options ordered with a VPS of planCode
+// against the addon families of the plan: at most one option of an exclusive
+// family; and, once all the options are known (Create checks again), one
+// option of each mandatory family but the image one (vpsOrderFamilyImage),
+// and one of the automated backup family when options.auto_backup is set:
+// otherwise the delivered VPS has no automated backup, and reads none.
+func vpsCheckOrderFamilies(planCode string, families []vpsOrderFamily, options []string, known bool, requested types.Object) diag.Diagnostics {
+	var diags diag.Diagnostics
+	attribute := path.Root("order").AtName("options")
+	ordered := func(family vpsOrderFamily) []string {
+		var in []string
+		for _, option := range options {
+			if slices.Contains(family.Options, option) {
+				in = append(in, fmt.Sprintf("%q", option))
+			}
+		}
+		return in
+	}
+	sorted := func(family vpsOrderFamily) string {
+		return strings.Join(slices.Sorted(slices.Values(family.Options)), ", ")
+	}
+
+	for _, family := range families {
+		if in := ordered(family); family.Exclusive && len(in) > 1 {
+			diags.AddAttributeError(attribute,
+				"Too many options of one family",
+				fmt.Sprintf("Plan %s takes one option of family %s at most, but order.options holds %s",
+					planCode, family.Name, strings.Join(in, ", ")),
+			)
+		}
+	}
+	if !known {
+		return diags
+	}
+
+	for _, family := range families {
+		if family.Mandatory && family.Name != vpsOrderFamilyImage && len(ordered(family)) == 0 {
+			diags.AddAttributeError(attribute,
+				"Option required for this plan",
+				fmt.Sprintf("Plan %s requires one option of family %s in order.options. Possible options: %s",
+					planCode, family.Name, sorted(family)),
+			)
+		}
+	}
+
+	autoBackup := vpsAttributeAt(requested, "auto_backup")
+	if autoBackup == nil || autoBackup.IsNull() || autoBackup.IsUnknown() {
+		return diags
+	}
+	i := slices.IndexFunc(families, func(family vpsOrderFamily) bool { return family.Name == vpsOrderFamilyAutoBackup })
+	switch {
+	case i < 0:
+		diags.AddAttributeError(path.Root("options").AtName("auto_backup"),
+			"No automated backup for this plan",
+			fmt.Sprintf("Plan %s has no automated backup option: remove options.auto_backup", planCode),
+		)
+	case families[i].Mandatory:
+		// Told by the mandatory family check when missing.
+	case len(ordered(families[i])) == 0:
+		diags.AddAttributeError(path.Root("options").AtName("auto_backup"),
+			"Automated backup not ordered",
+			fmt.Sprintf("options.auto_backup needs the automated backup of the VPS: order one option of family %s in order.options, or remove options.auto_backup. Possible options: %s",
+				vpsOrderFamilyAutoBackup, sorted(families[i])),
+		)
+	}
+	return diags
 }
 
 // vpsOrderableRegions returns the regions of the datacenter codes, sorted; the
@@ -434,13 +744,12 @@ func vpsOrderableRegions(codes []string, locations []vpsLocation) []string {
 }
 
 // deliver waits for the order of the VPS, then for the VPS to leave its
-// transitional state, and reads it, all within the create timeout. Only Create
-// waits: Read checks the delivery once (checkDelivery). It saves
+// transitional state, and reads it, all before deadline, the one of Create.
+// Only Create waits: Read checks the delivery once (checkDelivery). It saves
 // the state at each step: a timeout keeps the order and the id of the VPS.
-func (r *vpsResource) deliver(ctx context.Context, data *VPSResourceModel, state *tfsdk.State) diag.Diagnostics {
+func (r *vpsResource) deliver(ctx context.Context, data *VPSResourceModel, state *tfsdk.State, deadline time.Time) diag.Diagnostics {
 	var diags diag.Diagnostics
 	client := r.config.OVHClient
-	deadline := time.Now().Add(data.timeout("create", vpsCreateTimeout))
 
 	if data.Id.IsNull() || data.Id.IsUnknown() {
 		orderIdValue, _ := vpsAttributeAt(data.Order, "order_id").(types.Int64)
@@ -818,6 +1127,7 @@ func (m *VPSResourceModel) mergeRead(ctx context.Context, srv *VPSAPIServer, bil
 		"duration":     vpsTfStringPtr(nil),
 		"pricing_mode": vpsTfStringPtr(nil),
 		"order_id":     types.Int64Null(),
+		"options":      types.SetNull(types.StringType),
 	}
 	if !m.Order.IsNull() && !m.Order.IsUnknown() {
 		maps.Copy(order, m.Order.Attributes())

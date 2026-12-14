@@ -45,25 +45,29 @@ const (
 	vpsDefaultPricingMode = "default"
 
 	vpsCreateTimeout = 60 * time.Minute
+	vpsUpdateTimeout = 60 * time.Minute
 	vpsDeleteTimeout = 30 * time.Minute
 )
 
 // Descriptions of the resource. The ones the data source shares are in
 // types_vps_data.go; these differ from them, or are absent from the data source.
 const (
+	vpsReinstallDescription       = "Changing it reinstalls the VPS, which erases its disk"
 	vpsDescPlanCode               = "Plan code of the VPS offer, such as vps-2025-model3, from the VPS order catalog. " + vpsRequiresReplaceDescription
 	vpsDescResourceRegion         = "OVHcloud region code, such as eu-west-gra, among the regions of GET /v2/location. " + vpsRequiresReplaceDescription
 	vpsDescResourcePowerState     = "Power state you request: ACTIVE, RESCUE or SHUTOFF. Defaults to ACTIVE. Until the VPS API v2 is available, it is read from the current power state, and keeps its value while the VPS is in a transitional state (installing, rebooting...)"
-	vpsDescResourceInstallFrom    = "Source to install the VPS from. Set exactly one of image_id and image_name. After an import or the migration of the state, both are read from the image installed on the VPS"
-	vpsDescSshKey                 = "Public SSH key to inject, in OpenSSH public key format"
-	vpsDescPostInstallationScript = "Script run after the installation. Write-only: it is never read back"
+	vpsDescResourceInstallFrom    = "Source to install the VPS from. Set exactly one of image_id and image_name. After an import or the migration of the state, both are read from the image installed on the VPS. " + vpsReinstallDescription
+	vpsDescSshKey                 = "Public SSH key to inject, in OpenSSH public key format. " + vpsReinstallDescription
+	vpsDescPostInstallationScript = "Script run after the installation. Write-only: it is never read back. " + vpsReinstallDescription
 	vpsDescSendPasswordByEmail    = "Send the generated root password to you by email. Defaults to true"
-	vpsDescOrder                  = "Order of the VPS. Only used when the VPS is ordered"
-	vpsDescOrderDuration          = "Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M"
-	vpsDescOrderPricingMode       = "Pricing mode of the order. Defaults to default"
+	vpsDescOrder                  = "Order of the VPS. Its settings are only used to order the VPS: changing them afterwards orders nothing and changes nothing on the VPS, and terraform plan warns about it"
+	vpsDescOrderDuration          = "Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M. Only used to order the VPS: changing it afterwards changes nothing, with a warning"
+	vpsDescOrderPricingMode       = "Pricing mode of the order. Defaults to default. Only used to order the VPS: changing it afterwards changes nothing, with a warning"
 	vpsDescOrderId                = "Identifier of the order of the VPS"
+	vpsDescOrderOptions           = "Plan codes of the options ordered with the VPS, such as the automated backup or an additional disk, from the addons of plan_code in the VPS order catalog. Holds one option of each mandatory addon family of the plan, but os, ordered with the image. Only used to order the VPS: changing it afterwards orders nothing, with a warning. The options of the VPS are read in current_state.options"
 	vpsDescTimeouts               = "How long to wait for the VPS, as durations such as 1h30m"
-	vpsDescTimeoutCreate          = "Wait for the creation of the VPS, from the order to its delivery. Defaults to 60m"
+	vpsDescTimeoutCreate          = "Wait for the creation of the VPS: the order, its delivery and the settings applied once it is delivered. Defaults to 60m"
+	vpsDescTimeoutUpdate          = "Wait for the update of the VPS. Defaults to 60m"
 	vpsDescTimeoutDelete          = "Wait for the termination of the VPS. Defaults to 30m"
 )
 
@@ -142,6 +146,8 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 	cron := str(vpsDescAutoBackupCron)
 	cron.Optional = true
 	cron.Computed = true
+	cron.Validators = []validator.String{stringvalidator.RegexMatches(vpsCronPattern,
+		`must be a daily cron expression "M H * * *", with M from 0 to 59 and H from 0 to 23, without leading zeros, such as "0 2 * * *"`)}
 	autoBackup := object(vpsDescAutoBackup, map[string]schema.Attribute{"cron": cron})
 	autoBackup.Optional = true
 	autoBackup.Computed = true
@@ -167,6 +173,12 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 			MarkdownDescription: vpsDescOrderId,
 			PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 		},
+		"options": schema.SetAttribute{
+			ElementType:         types.StringType,
+			Optional:            true,
+			Description:         vpsDescOrderOptions,
+			MarkdownDescription: vpsDescOrderOptions,
+		},
 	})
 	order.Optional = true
 	order.Computed = true
@@ -174,6 +186,7 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 
 	timeouts := object(vpsDescTimeouts, map[string]schema.Attribute{
 		"create": timeout(vpsDescTimeoutCreate),
+		"update": timeout(vpsDescTimeoutUpdate),
 		"delete": timeout(vpsDescTimeoutDelete),
 	})
 	timeouts.Optional = true
@@ -265,12 +278,14 @@ func vpsOrderAttrTypes() map[string]attr.Type {
 		"duration":     ovhtypes.TfStringType{},
 		"pricing_mode": ovhtypes.TfStringType{},
 		"order_id":     types.Int64Type,
+		"options":      types.SetType{ElemType: types.StringType},
 	}
 }
 
 func vpsTimeoutsAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"create": ovhtypes.TfStringType{},
+		"update": ovhtypes.TfStringType{},
 		"delete": ovhtypes.TfStringType{},
 	}
 }
