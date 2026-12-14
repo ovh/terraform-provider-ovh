@@ -14,8 +14,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 // vpsPrivateInstallationPending is the key of the resource private state that

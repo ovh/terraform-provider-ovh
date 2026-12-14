@@ -15,7 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/ovh/go-ovh/ovh"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 // dedicatedCephPoolTimeout bounds each wait of a change: for the tasks in progress on the

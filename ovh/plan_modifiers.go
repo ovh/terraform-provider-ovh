@@ -7,7 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 // OutOfSyncPlanModifier returns a plan modifier that forces an update when

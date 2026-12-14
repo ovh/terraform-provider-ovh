@@ -3,8 +3,8 @@ package ovh
 import (
 	"fmt"
 
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 var (

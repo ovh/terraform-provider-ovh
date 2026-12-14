@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 type OccTask struct {

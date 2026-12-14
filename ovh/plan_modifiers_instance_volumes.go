@@ -8,7 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 // roleDefaultsToData plans the role of a volume the configuration gives none,

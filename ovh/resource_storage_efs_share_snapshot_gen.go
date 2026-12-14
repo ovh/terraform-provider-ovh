@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 )

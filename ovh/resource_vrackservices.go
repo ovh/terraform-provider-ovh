@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"

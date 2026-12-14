@@ -8,8 +8,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/datasources/cloud_project_rancher"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/datasources/cloud_project_rancher"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 var _ datasource.DataSourceWithConfigure = (*cloudProjectRancherDataSource)(nil)

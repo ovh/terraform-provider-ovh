@@ -10,8 +10,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/ovh/go-ovh/ovh"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 	"go.uber.org/ratelimit"
 )
 

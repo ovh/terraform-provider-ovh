@@ -1,15 +1,40 @@
-## 3.0.0 (Unreleased)
+## 3.0.0 (December 15, 2026)
 
 🧨 Breaking changes:
 
+* The Go module path is now `github.com/ovh/terraform-provider-ovh/v3`. This only affects Go code that imports the provider packages: replace `/v2` with `/v3` in its imports. Terraform configurations are not affected
+* `r/ovh_dedicated_server_update`: Remove the resource, deprecated since v2.0.0. Import the server into an `ovh_dedicated_server` resource, which covers the same use cases ([#1644](https://github.com/ovh/terraform-provider-ovh/pull/1644))
+* `r/ovh_vrack_ip`: Remove the `zone` attribute
+* `r/ovh_vrackservices`, `d/ovh_vrackservices`, `d/ovh_vrackservicess`: Follow the vRack Services API revision `2026-06`. The service ranges and their service endpoints move from `subnets[]` to `services.service_range[]`, linked to their subnet by `subnet_cidr`, in `target_spec` and in `current_state`. `target_spec.subnets[].az` is required, `current_state.subnets[].service_range.reserved_ips` becomes `used_reserved_ips` and `remaining_reserved_ips`, and `current_state.product_status` becomes `current_state.configuration_status.status`, where `READY` replaces `ACTIVE`. The state is migrated automatically, and the vRack Services is neither replaced nor updated ([#1575](https://github.com/ovh/terraform-provider-ovh/pull/1575))
+* `r/ovh_vps`, `d/ovh_vps`, `d/ovh_vpss`: Rewrite the resource and the data sources on the VPS API v2 schema. The settings you request are at the root (`display_name`, `power_state`, `region`, `installation`, `options`), what the VPS runs is in `current_state`, and the VPS is identified by `id`, its service name. The resource orders the VPS through `plan_code`, `region`, `installation` and `order`, and terminates it on destroy. `ovh_vpss` returns the full objects in `vps` instead of the service names in `result`. Reading a VPS that does not exist or whose service is expired fails, where v2 returned an empty `id`. The state of the resource is migrated automatically, and the VPS keeps its `id`
 * `r/ovh_cloud_project_alerting`: Remove the `email` attribute, which the API no longer returns. Delete the `email` line from the configuration when upgrading to v3; the state drops it and the migration plans no change on the alert
 * `r/ovh_cloud_instance`, `d/ovh_cloud_instance`: Remove the deprecated `volume_ids` attribute. Use `volumes`, a list of `{ id, role }`: replace `volume_ids = [a, b]` with `volumes = [{ id = a }, { id = b }]`, and on an instance with no `image_id` give its boot volume the role `BOOT`. The state already holds `volumes`, so the migration plans no change on the instance
 * `d/ovh_cloud_floating_ip`, `d/ovh_cloud_floating_ips`, `d/ovh_cloud_gateway`, `d/ovh_cloud_gateways`, `d/ovh_cloud_instance_flavor`, `d/ovh_cloud_instance_flavors`, `d/ovh_cloud_instance_image`, `d/ovh_cloud_instance_images`, `d/ovh_cloud_key_manager_container`, `d/ovh_cloud_key_manager_containers`, `d/ovh_cloud_key_manager_secret`, `d/ovh_cloud_key_manager_secrets`, `d/ovh_cloud_network_private_vrack_subnet`, `d/ovh_cloud_network_private_vrack_subnets`, `d/ovh_cloud_storage_block_volume`, `d/ovh_cloud_storage_block_volumes`, `d/ovh_cloud_storage_block_volume_snapshot`, `d/ovh_cloud_storage_block_volume_snapshots`, `d/ovh_cloud_storage_file_share`, `d/ovh_cloud_storage_file_shares`, `d/ovh_cloud_storage_file_share_network`, `d/ovh_cloud_storage_file_share_networks`: Remove the deprecated `location` attribute. Use `region` and `availability_zone`
 * `d/ovh_cloud_instance_snapshot`, `d/ovh_cloud_instance_snapshots`, `d/ovh_cloud_network_private_vrack`, `d/ovh_cloud_network_private_vracks`, `d/ovh_cloud_security_group`, `d/ovh_cloud_security_groups`, `d/ovh_cloud_storage_block_volume_backup`, `d/ovh_cloud_storage_block_volume_backups`, `d/ovh_cloud_storage_object_bucket`, `d/ovh_cloud_storage_object_buckets`, `d/ovh_cloud_storage_swift_container`, `d/ovh_cloud_storage_swift_containers`: Remove the deprecated `location` attribute. Use `region`
 
+🎉 Features:
+
+* `r/ovh_vrackservices`: Order and terminate the BGP option through `plan_option`, with the `bgp-beta-vrack-services` plan code, and configure it through `target_spec.bgp` ([#1575](https://github.com/ovh/terraform-provider-ovh/pull/1575))
+* `r/ovh_vrackservices`: Netboot dedicated servers from a vRack Services (Beta), through the `dhcp` of a service range. `current_state.services.service_range[]` exposes `dhcp` and `dhcp_configuration_status`
+* `r/ovh_vps`: Update a VPS: `display_name`, `power_state` including `RESCUE`, the schedule of the automated backup in `options.auto_backup`, and a reinstallation from `installation.from.image_name` or `installation.from.image_id`. Removing `installation.ssh_key` or `installation.post_installation_script` from the configuration does not reinstall the VPS
+* `r/ovh_vps`: Order options with the VPS through `order.options`, which holds one option of each mandatory addon family of the plan
+
+* New datasource: `ovh_vrackservices_eligible_dedicated_server_interfaces`, the dedicated server interfaces that can netboot from a vRack Services
+
+💪 Improvements:
+
+* `r/ovh_vrackservices`: Destroy a vRack Services that still has service endpoints, which the provider refused. The provider removes the service endpoints, then terminates the vRack Services, and the destroy plan shows a warning
+* `r/ovh_cloud_storage_file_share_snapshot`, `d/ovh_cloud_storage_file_share_snapshot`, `d/ovh_cloud_storage_file_share_snapshots`: Add `current_state.status` ([#1640](https://github.com/ovh/terraform-provider-ovh/pull/1640))
+
+🐜 Bug fixes:
+
+* `r/ovh_cloud_floating_ip`, `r/ovh_cloud_network_private_vrack_subnet`, `r/ovh_cloud_project_rancher`, `r/ovh_vrackservices`: The wait for the resource to be ready stops on an API client error, except a timeout or a rate limit, instead of retrying until the timeout. A resource in status `ERROR` reports the errors of its tasks ([#1575](https://github.com/ovh/terraform-provider-ovh/pull/1575))
+
 📚 Documentation:
 
 * New guide `Migrating to v3.0.0`, listing every breaking change of v3 with the v2 configuration change that avoids a replacement
+* Order consumer key access rules guide: Add the routes used to add or remove an option of a delivered service, such as the BGP option of `ovh_vrackservices` ([#1575](https://github.com/ovh/terraform-provider-ovh/pull/1575))
+* `r/ovh_dedicated_server_reboot_task`: The example uses `ovh_dedicated_server` instead of `ovh_dedicated_server_update` ([#1644](https://github.com/ovh/terraform-provider-ovh/pull/1644))
 
 ❤️ Thanks for your contributions ❤️
 

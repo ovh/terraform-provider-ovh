@@ -82,7 +82,7 @@ func modelAttrTypes(ctx context.Context, model any) map[string]attr.Type {
 		if tag == "" || tag == "-" {
 			continue
 		}
-		if field.Type.PkgPath() != "github.com/ovh/terraform-provider-ovh/v2/ovh/types" {
+		if field.Type.PkgPath() != "github.com/ovh/terraform-provider-ovh/v3/ovh/types" {
 			continue
 		}
 		value, ok := reflect.New(field.Type).Elem().Interface().(attr.Value)
