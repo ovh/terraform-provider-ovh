@@ -202,6 +202,8 @@ The VPS are sorted by `id`.
 
 A VPS whose service is expired is left out of the list, with a warning that names it.
 
+`location.region` and `current_state.location.region` are written in upper case, such as `EU-WEST-GRA`, as the enums of the API v2 will be. `GET /v2/location` and the other API v2 regions still answer in lower case: compare them with `upper()`, such as `upper(data.ovh_location.x.name)`.
+
 Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
 When the datacenter of a VPS matches no known region, its `location.region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.
