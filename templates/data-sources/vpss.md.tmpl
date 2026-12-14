@@ -8,7 +8,7 @@ Use this data source to list the VPS of your account.
 
 Each element of `vps` has the attributes of the [`ovh_vps`](https://registry.terraform.io/providers/ovh/ovh/latest/docs/data-sources/vps) data source.
 
--> **NOTE** The schema of this data source changed in version 3.0.0 of the provider. See the [VPS migration guide](../guides/vps_migration) to update a configuration written for a previous version.
+-> **NOTE** The schema of this data source changed in version 3.0.0 of the provider. See the VPS section of the [migration guide to v3.0.0](../guides/migrating_to_v3) to update a configuration written for a previous version.
 
 ## Example Usage
 

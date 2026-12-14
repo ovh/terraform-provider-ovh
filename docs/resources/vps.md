@@ -8,7 +8,7 @@ Orders and manages a VPS.
 
 The attributes at the root hold the settings you requested for the VPS, and `current_state` holds what the VPS currently runs.
 
--> **NOTE** The schema of this resource changed in version 3.0.0 of the provider. The state is migrated automatically, but the configuration must be rewritten: see the [VPS migration guide](../guides/vps_migration).
+-> **NOTE** The schema of this resource changed in version 3.0.0 of the provider. The state is migrated automatically, but the configuration must be rewritten: see the VPS section of the [migration guide to v3.0.0](../guides/migrating_to_v3).
 
 ## Important
 

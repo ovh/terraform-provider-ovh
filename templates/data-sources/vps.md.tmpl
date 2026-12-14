@@ -8,7 +8,7 @@ Use this data source to retrieve information about a VPS.
 
 The attributes at the root hold the settings you requested for the VPS, and `current_state` holds what the VPS currently runs. Until the VPS API v2 is available, the API keeps no request for the installation: the fields of `installation.from` are null, and `current_state.installation.from` holds the image installed on the VPS.
 
--> **NOTE** The schema of this data source changed in version 3.0.0 of the provider. See the [VPS migration guide](../guides/vps_migration) to update a configuration written for a previous version.
+-> **NOTE** The schema of this data source changed in version 3.0.0 of the provider. See the VPS section of the [migration guide to v3.0.0](../guides/migrating_to_v3) to update a configuration written for a previous version.
 
 ## Example Usage
 
