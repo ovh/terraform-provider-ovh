@@ -136,7 +136,7 @@ func (r *vpsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanReq
 
 	known := func(value attr.Value) bool { return value != nil && !value.IsNull() && !value.IsUnknown() }
 	if r.config == nil || !known(config.PlanCode) ||
-		!known(vpsAttributeAt(config.Location, "region")) ||
+		!known(config.Region) ||
 		(!known(vpsAttributeAt(config.Installation, "from", "image_name")) && !known(vpsAttributeAt(config.Installation, "from", "image_id"))) {
 		return
 	}
@@ -437,7 +437,7 @@ func vpsJoinNames(names []string) string {
 }
 
 // vpsReplaced tells whether the plan replaces the VPS of state: plan_code or
-// location.region, known in the state, differs in the plan, the test of
+// region, known in the state, differs in the plan, the test of
 // vpsRequiresReplaceIfPriorKnown. The resource ModifyPlan cannot read the
 // replacement the attribute plan modifiers ask for.
 func vpsReplaced(plan, state VPSResourceModel) bool {
@@ -445,7 +445,7 @@ func vpsReplaced(plan, state VPSResourceModel) bool {
 		return prior != nil && !prior.IsNull() && !prior.IsUnknown() && (planned == nil || !planned.Equal(prior))
 	}
 	return differs(plan.PlanCode, state.PlanCode) ||
-		differs(vpsAttributeAt(plan.Location, "region"), vpsAttributeAt(state.Location, "region"))
+		differs(plan.Region, state.Region)
 }
 
 // Update applies the changes of the plan through the API v1 actions
@@ -626,10 +626,10 @@ func (r *vpsResource) checkOrderable(ctx context.Context, m *VPSResourceModel) (
 		return nil, diags
 	}
 
-	region := vpsStringAt(m.Location, "region")
+	region := m.Region.ValueString()
 	datacenter, ok := vpsDatacenterCodeForRegion(region, locations, offer.Datacenters)
 	if !ok {
-		diags.AddAttributeError(path.Root("location").AtName("region"),
+		diags.AddAttributeError(path.Root("region"),
 			"Region not available for this plan",
 			fmt.Sprintf("Plan %s cannot be ordered in region %s. Possible regions: %s",
 				planCode, region, strings.Join(vpsOrderableRegions(offer.Datacenters, locations), ", ")),
@@ -1109,8 +1109,8 @@ func (m *VPSResourceModel) mergeRead(ctx context.Context, srv *VPSAPIServer, bil
 	m.Options = read.Options
 	m.CurrentState = read.CurrentState
 
-	if vpsAttributeNull(m.Location, "region") {
-		m.Location = read.Location
+	if m.Region.IsNull() || m.Region.IsUnknown() {
+		m.Region = read.Region
 	}
 
 	installation := map[string]attr.Value{

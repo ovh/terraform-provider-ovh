@@ -18,18 +18,15 @@ The attributes at the root hold the settings you requested for the VPS, and `cur
 
 ~> **WARNING** `BANK_ACCOUNT` is not supported anymore, please update your default payment method to `SEPA_DIRECT_DEBIT`.
 
-~> **WARNING** Changing `plan_code` or `location.region` terminates the VPS and orders a new one. This includes the first plan after an import or the migration of the state, when your configuration differs from the values read from the VPS. Check every plan that shows `ovh_vps` must be replaced.
+~> **WARNING** Changing `plan_code` or `region` terminates the VPS and orders a new one. This includes the first plan after an import or the migration of the state, when your configuration differs from the values read from the VPS. Check every plan that shows `ovh_vps` must be replaced.
 
 ## Example Usage
 
 ```terraform
 resource "ovh_vps" "web" {
   plan_code    = "vps-2027-model1"
+  region       = "eu-west-gra"
   display_name = "web"
-
-  location = {
-    region = "eu-west-gra"
-  }
 
   installation = {
     from = {
@@ -54,8 +51,8 @@ output "vps_ipv4" {
 ### Required
 
 - `installation` (Attributes) Installation you requested (see [below for nested schema](#nestedatt--installation))
-- `location` (Attributes) Location of the VPS (see [below for nested schema](#nestedatt--location))
 - `plan_code` (String) Plan code of the VPS offer, such as vps-2025-model3, from the VPS order catalog. Changing it terminates the VPS and orders a new one. This includes the first plan after an import or the migration of the state, when your configuration differs from the value read from the VPS. Only when the value could not be read, and the state has none, setting it is just recorded in the state.
+- `region` (String) OVHcloud region code, such as eu-west-gra, among the regions of GET /v2/location. Changing it terminates the VPS and orders a new one. This includes the first plan after an import or the migration of the state, when your configuration differs from the value read from the VPS. Only when the value could not be read, and the state has none, setting it is just recorded in the state.
 
 ### Optional
 
@@ -92,14 +89,6 @@ Optional:
 - `image_id` (String) Fixed image build
 - `image_name` (String) Image name, such as "Debian 12". It follows the latest build: a new build does not reinstall the VPS
 
-
-
-<a id="nestedatt--location"></a>
-### Nested Schema for `location`
-
-Required:
-
-- `region` (String) OVHcloud region code, such as eu-west-gra, among the regions of GET /v2/location. Changing it terminates the VPS and orders a new one. This includes the first plan after an import or the migration of the state, when your configuration differs from the value read from the VPS. Only when the value could not be read, and the state has none, setting it is just recorded in the state.
 
 
 <a id="nestedatt--options"></a>
@@ -251,9 +240,9 @@ Read-Only:
 
 `terraform apply` orders the VPS with the subsidiary of your account and the default payment method, then waits for its delivery and its installation, for at most `timeouts.create` (60 minutes by default).
 
-`terraform plan` checks in the order catalog that `plan_code` can be ordered in `location.region`, with `installation.from.image_name` when your configuration sets it, and `terraform apply` checks it again before ordering, for the values unknown at plan time. When it cannot, the error lists the possible regions or images, and nothing is ordered. A replacement that cannot be ordered thus fails before the VPS is terminated.
+`terraform plan` checks in the order catalog that `plan_code` can be ordered in `region`, with `installation.from.image_name` when your configuration sets it, and `terraform apply` checks it again before ordering, for the values unknown at plan time. When it cannot, the error lists the possible regions or images, and nothing is ordered. A replacement that cannot be ordered thus fails before the VPS is terminated.
 
-`location.region` is an OVHcloud region code, such as `eu-west-gra`, among the regions of `GET /v2/location`.
+`region` is an OVHcloud region code, such as `eu-west-gra`, among the regions of `GET /v2/location`.
 
 `order.duration` and `order.pricing_mode` default to `P1M` and `default`. They must come from the same price, see [Choosing the plan, duration and pricing mode of an ordered product](../guides/order_plan).
 
@@ -266,10 +255,7 @@ Some addon families of a plan are mandatory (`mandatory` in its `addonFamilies`)
 ```terraform
 resource "ovh_vps" "web" {
   plan_code = "vps-2027-model1"
-
-  location = {
-    region = "eu-west-gra"
-  }
+  region    = "eu-west-gra"
 
   installation = {
     from = {
@@ -346,7 +332,7 @@ When the plan reinstalls the VPS, `terraform plan` checks that the VPS can be in
 
 - changes of `timeouts`, `order` and `installation.send_password_by_email`: the next reinstallation applies `send_password_by_email`, and a change of `order` comes with a warning (see [Ordering options](#ordering-options));
 - values of `installation.ssh_key`, `installation.post_installation_script` and `installation.from` when the state has none after an import or the migration of the state: the key and the script are never read back, and the image could not be read from the VPS. On a VPS that Terraform ordered or reinstalled, a key, a script or an image the state has none of reinstalls the VPS;
-- values of `plan_code`, `location.region` and `power_state` when the state has none, because they could not be read from the VPS;
+- values of `plan_code`, `region` and `power_state` when the state has none, because they could not be read from the VPS;
 - `installation.post_installation_script = ""`, and `installation.ssh_key = ""` on a VPS without a key.
 
 When a change fails, the changes after it are not applied. The state keeps the changes done, and the previous values of the others: the next `terraform plan` shows what is left to apply.
@@ -372,7 +358,7 @@ import {
 
 The import reads `plan_code`, `order.duration` and `order.pricing_mode` from the billing of the VPS (`GET /services`), and the other attributes from the VPS. `installation.ssh_key` and `installation.post_installation_script` are never read back: their values in your configuration are recorded in the state.
 
-~> **WARNING** Check the first `terraform plan` after an import: when `plan_code` or `location.region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates it and orders a new one. Set them to the values of the state, shown by `terraform state show`.
+~> **WARNING** Check the first `terraform plan` after an import: when `plan_code` or `region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates it and orders a new one. Set them to the values of the state, shown by `terraform state show`.
 
 ## Reading a VPS
 

@@ -1,10 +1,7 @@
 resource "ovh_vps" "web" {
   plan_code    = "vps-2027-model1"
+  region       = "eu-west-gra"
   display_name = "web"
-
-  location = {
-    region = "eu-west-gra"
-  }
 
   installation = {
     from = {

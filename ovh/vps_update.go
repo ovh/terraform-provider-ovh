@@ -271,7 +271,7 @@ func (r *vpsResource) applyChanges(ctx context.Context, data *VPSResourceModel, 
 		data.PlanCode = vpsPlanned(plan.PlanCode, data.PlanCode)
 		data.DisplayName = vpsPlanned(plan.DisplayName, data.DisplayName)
 		data.PowerState = vpsPlanned(plan.PowerState, data.PowerState)
-		data.Location = vpsPlanned(plan.Location, data.Location)
+		data.Region = vpsPlanned(plan.Region, data.Region)
 		data.Installation = vpsPlanned(plan.Installation, data.Installation)
 		data.Options = vpsPlanned(plan.Options, data.Options)
 		data.Order = vpsPlanned(plan.Order, data.Order)

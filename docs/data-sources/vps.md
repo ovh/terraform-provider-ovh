@@ -39,9 +39,9 @@ output "vps_ipv4" {
 - `display_name` (String) Name you gave to the VPS
 - `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--iam))
 - `installation` (Attributes) Installation you requested (see [below for nested schema](#nestedatt--installation))
-- `location` (Attributes) Location of the VPS (see [below for nested schema](#nestedatt--location))
 - `options` (Attributes) Settings you requested for the options of the VPS, matching current_state.options (see [below for nested schema](#nestedatt--options))
 - `power_state` (String) Power state you requested: ACTIVE, RESCUE or SHUTOFF. Until the VPS API v2 is available, it is read from the current power state, and is null while the VPS is in a transitional state (installing, rebooting...)
+- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
 
 <a id="nestedatt--current_state"></a>
 ### Nested Schema for `current_state`
@@ -166,14 +166,6 @@ Read-Only:
 
 
 
-<a id="nestedatt--location"></a>
-### Nested Schema for `location`
-
-Read-Only:
-
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
-
-
 <a id="nestedatt--options"></a>
 ### Nested Schema for `options`
 
@@ -192,6 +184,6 @@ Read-Only:
 
 Reading a VPS that does not exist, or whose service is expired, fails.
 
-Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
+Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
-When the datacenter of the VPS matches no known region, `location.region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.
+When the datacenter of the VPS matches no known region, `region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.

@@ -79,7 +79,7 @@ func vpsChangeWithoutEffect(path string, plan, state tftypes.Value, installation
 		// ovh_vps: the image is not read when GET
 		// /vps/{serviceName}/images/current does not find it.
 		return state.IsNull() && !installationKnown
-	case "plan_code", "location.region", "power_state":
+	case "plan_code", "region", "power_state":
 		// Null after an import or the migration of the state of the former
 		// ovh_vps, or for power_state when read during a transitional state:
 		// the VPS already has a value, which the state did not know. The next

@@ -205,8 +205,7 @@ func TestVPSResourceSchemaModes(t *testing.T) {
 		"iam.display_name":                      {false, false, true},
 		"iam.tags":                              {false, false, true},
 		"plan_code":                             {true, false, false},
-		"location":                              {true, false, false},
-		"location.region":                       {true, false, false},
+		"region":                                {true, false, false},
 		"display_name":                          {false, true, true},
 		"power_state":                           {false, true, true},
 		"installation":                          {true, false, false},
@@ -274,7 +273,7 @@ func TestVPSRequiresReplaceIfPriorKnown(t *testing.T) {
 		}
 	}
 
-	for _, p := range []string{"plan_code", "location.region"} {
+	for _, p := range []string{"plan_code", "region"} {
 		a := vpsTestResourceAttribute(t, p).(schema.StringAttribute)
 		if len(a.PlanModifiers) != 1 || a.PlanModifiers[0].Description(ctx) != vpsRequiresReplaceIfPriorKnown().Description(ctx) {
 			t.Errorf("%s: plan modifiers %v, want vpsRequiresReplaceIfPriorKnown", p, a.PlanModifiers)
@@ -419,7 +418,7 @@ func TestVPSCurrentStateUnknownWhenUpdatePlanned(t *testing.T) {
 		{"ssh_key set after import", with(map[string]attr.Value{"installation.ssh_key": ovhtypes.NewTfStringValue("ssh-ed25519 AAAA")}), with(map[string]attr.Value{"installation.ssh_key": ovhtypes.NewTfStringValue("ssh-ed25519 AAAA")}), false},
 		{"post_installation_script set after import", with(map[string]attr.Value{"installation.post_installation_script": ovhtypes.NewTfStringValue("#!/bin/sh")}), with(map[string]attr.Value{"installation.post_installation_script": ovhtypes.NewTfStringValue("#!/bin/sh")}), false},
 		{"plan_code set after import", with(map[string]attr.Value{"plan_code": ovhtypes.NewTfStringValue("vps-2025-model1")}), with(map[string]attr.Value{"plan_code": ovhtypes.NewTfStringValue("vps-2025-model1")}), false},
-		{"location.region set after import", with(map[string]attr.Value{"location.region": ovhtypes.NewTfStringValue("eu-west-gra")}), with(map[string]attr.Value{"location.region": ovhtypes.NewTfStringValue("eu-west-gra")}), false},
+		{"region set after import", with(map[string]attr.Value{"region": ovhtypes.NewTfStringValue("eu-west-gra")}), with(map[string]attr.Value{"region": ovhtypes.NewTfStringValue("eu-west-gra")}), false},
 		{"power_state changed", with(map[string]attr.Value{"power_state": ovhtypes.NewTfStringValue("SHUTOFF")}), with(map[string]attr.Value{"power_state": ovhtypes.NewTfStringValue("SHUTOFF")}), true},
 		{"image changed", with(map[string]attr.Value{"installation.from.image_name": ovhtypes.NewTfStringValue("Debian 13")}), with(map[string]attr.Value{"installation.from.image_name": ovhtypes.NewTfStringValue("Debian 13")}), true},
 		{
@@ -549,10 +548,10 @@ func TestVPSCurrentStateUnknownWhenUpdatePlanned(t *testing.T) {
 }
 
 // After an import or the migration of the state, Read fills plan_code and
-// location.region: a configuration that differs replaces the VPS. Their
+// region: a configuration that differs replaces the VPS. Their
 // descriptions do not present that change as safe.
 func TestVPSReplaceDescriptionsWarnAfterImport(t *testing.T) {
-	for _, dotted := range []string{"plan_code", "location.region"} {
+	for _, dotted := range []string{"plan_code", "region"} {
 		description := vpsTestResourceAttribute(t, dotted).GetDescription()
 		for _, want := range []string{"terminates the VPS and orders a new one", "after an import or the migration of the state"} {
 			if !strings.Contains(description, want) {

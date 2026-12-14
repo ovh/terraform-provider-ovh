@@ -26,7 +26,7 @@ Select the VPS of a region:
 data "ovh_vpss" "all" {}
 
 output "vps_in_gravelines" {
-  value = [for vps in data.ovh_vpss.all.vps : vps.id if vps.location.region == "eu-west-gra"]
+  value = [for vps in data.ovh_vpss.all.vps : vps.id if vps.region == "eu-west-gra"]
 }
 ```
 
@@ -47,9 +47,9 @@ Read-Only:
 - `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--vps--iam))
 - `id` (String) Identifier of the VPS, equal to its service name
 - `installation` (Attributes) Installation you requested (see [below for nested schema](#nestedatt--vps--installation))
-- `location` (Attributes) Location of the VPS (see [below for nested schema](#nestedatt--vps--location))
 - `options` (Attributes) Settings you requested for the options of the VPS, matching current_state.options (see [below for nested schema](#nestedatt--vps--options))
 - `power_state` (String) Power state you requested: ACTIVE, RESCUE or SHUTOFF. Until the VPS API v2 is available, it is read from the current power state, and is null while the VPS is in a transitional state (installing, rebooting...)
+- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
 
 <a id="nestedatt--vps--current_state"></a>
 ### Nested Schema for `vps.current_state`
@@ -174,14 +174,6 @@ Read-Only:
 
 
 
-<a id="nestedatt--vps--location"></a>
-### Nested Schema for `vps.location`
-
-Read-Only:
-
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
-
-
 <a id="nestedatt--vps--options"></a>
 ### Nested Schema for `vps.options`
 
@@ -202,8 +194,8 @@ The VPS are sorted by `id`.
 
 A VPS whose service is expired is left out of the list, with a warning that names it.
 
-Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
+Reading the region of the VPS calls `GET /v2/location`. When your credentials are not allowed to call it, `region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
-When the datacenter of a VPS matches no known region, its `location.region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.
+When the datacenter of a VPS matches no known region, its `region` and `current_state.location.region` are null and the read emits a warning that names the datacenter.
 
 Each VPS is read in full, which costs at least five API calls per VPS, more when it has options. The VPS are read eight at a time, so reading the list of an account with many VPS takes longer than listing their ids.

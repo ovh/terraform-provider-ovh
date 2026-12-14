@@ -70,7 +70,7 @@ func upgradeVPSStateV0(ctx context.Context, req resource.UpgradeStateRequest, re
 		PlanCode:     ovhtypes.TfStringValue{StringValue: planCode},
 		DisplayName:  ovhtypes.TfStringValue{StringValue: displayName},
 		PowerState:   vpsTfStringPtr(nil),
-		Location:     types.ObjectNull(vpsLocationAttrTypes()),
+		Region:       vpsTfStringPtr(nil),
 		Installation: types.ObjectNull(vpsResourceInstallationAttrTypes()),
 		Options:      types.ObjectNull(vpsOptionsAttrTypes()),
 		Order:        types.ObjectNull(vpsOrderAttrTypes()),

@@ -93,8 +93,8 @@ func TestVPSDataModelMergeWith(t *testing.T) {
 	if got := m.PowerState.ValueString(); got != "ACTIVE" {
 		t.Errorf("power_state = %q, want ACTIVE", got)
 	}
-	if got := vpsTestString(t, vpsTestAttr(t, m.Location, "region")); got != "eu-west-gra" {
-		t.Errorf("location.region = %q, want eu-west-gra", got)
+	if got := m.Region.ValueString(); got != "eu-west-gra" {
+		t.Errorf("region = %q, want eu-west-gra", got)
 	}
 	// API v1 keeps no request: the image is only in current_state.
 	for _, name := range []string{"image_id", "image_name"} {
@@ -163,8 +163,8 @@ func TestVPSDataModelMergeWithUnknownValues(t *testing.T) {
 	if !m.PowerState.IsNull() {
 		t.Errorf("power_state = %q, want null", m.PowerState.ValueString())
 	}
-	if region := vpsTestAttr(t, m.Location, "region"); !region.IsNull() {
-		t.Errorf("location.region = %v, want null", region)
+	if !m.Region.IsNull() {
+		t.Errorf("region = %v, want null", m.Region)
 	}
 	if name := vpsTestAttr(t, m.Installation, "from", "image_name"); !name.IsNull() {
 		t.Errorf("installation.from.image_name = %v, want null", name)
@@ -190,8 +190,8 @@ func TestVPSDataModelMergeWithNilCurrentState(t *testing.T) {
 	if !m.CurrentState.IsNull() {
 		t.Errorf("current_state = %v, want null", m.CurrentState)
 	}
-	if !m.Location.IsNull() {
-		t.Errorf("location = %v, want null", m.Location)
+	if !m.Region.IsNull() {
+		t.Errorf("region = %v, want null", m.Region)
 	}
 	if got := m.DisplayName.ValueString(); got != "web-01" {
 		t.Errorf("display_name = %q, want web-01", got)
