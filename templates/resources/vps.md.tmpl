@@ -68,11 +68,11 @@ The order settings, `order.options`, `order.duration` and `order.pricing_mode`, 
 
 Every setting is accepted when creating a VPS. The order only takes the plan, the region and the image name: the other settings are applied once the VPS is delivered, in the same `terraform apply`, as an update does (see [Updating a VPS](#updating-a-vps)). `timeouts.create` covers the order, the delivery and these settings.
 
-~> **WARNING** `installation.from.image_id`, `installation.ssh_key`, `installation.post_installation_script` or `installation.send_password_by_email = false` reinstall the VPS once it is delivered, which makes the creation longer.
+~> **WARNING** `installation.from.image_id`, a non-empty `installation.ssh_key` or `installation.post_installation_script`, or `installation.send_password_by_email = false` reinstall the VPS once it is delivered, which makes the creation longer.
 
 The order catalog only knows image names. With `installation.from.image_id`, the VPS is ordered with the first image of the catalog that takes no paid option (no Windows image, no variant such as `Debian 12 - Plesk`), then reinstalled from `image_id`. `image_id` can only be checked once the VPS is delivered: when the VPS cannot be installed from it, `terraform apply` fails with an error that lists the images it can be installed from.
 
-`installation.send_password_by_email = false` needs `installation.ssh_key`: without an SSH key, the password is the only way to log in.
+`installation.send_password_by_email = false` needs a non-empty `installation.ssh_key`: without an SSH key, the password is the only way to log in.
 
 ### When the delivery takes longer than the timeout
 
@@ -111,6 +111,8 @@ A change of `power_state` is waited for until API v1 reads the requested power s
 
 ~> **WARNING** Changing `installation.from`, `installation.ssh_key` or `installation.post_installation_script` reinstalls the VPS, which erases its disk. `terraform plan` warns `This apply reinstalls VPS …, which erases its disk`. A reinstallation starts the VPS: `power_state` is applied again after it.
 
+Remove `installation.ssh_key` to keep the current key, set it to `""` to reinstall without a key: removing it changes nothing, and the next reinstallation keeps the key of the state. Removing `installation.post_installation_script`, or setting it to `""`, does not reinstall the VPS either. A reinstallation planned for another reason then runs no script, and `terraform plan` shows the script removed from the state: setting it back afterwards reinstalls the VPS.
+
 When `installation` depends on values known only at apply time, such as a key another resource generates, `terraform plan` warns `This apply may reinstall VPS …, which erases its disk`, and plans unknown the image attribute your configuration leaves out.
 
 When a reinstallation is still running when `timeouts.update` ends, `terraform apply` fails with `The reinstallation of VPS … is still running`: the state holds the new installation, and the next plan does not reinstall the VPS again.
@@ -123,7 +125,8 @@ When the plan reinstalls the VPS, `terraform plan` checks that the VPS can be in
 
 - changes of `timeouts`, `order` and `installation.send_password_by_email`: the next reinstallation applies `send_password_by_email`, and a change of `order` comes with a warning (see [Ordering options](#ordering-options));
 - values of `installation.ssh_key`, `installation.post_installation_script` and `installation.from` when the state has none after an import or the migration of the state: the key and the script are never read back, and the image could not be read from the VPS. On a VPS that Terraform ordered or reinstalled, a key, a script or an image the state has none of reinstalls the VPS;
-- values of `plan_code`, `location.region` and `power_state` when the state has none, because they could not be read from the VPS.
+- values of `plan_code`, `location.region` and `power_state` when the state has none, because they could not be read from the VPS;
+- `installation.post_installation_script = ""`, and `installation.ssh_key = ""` on a VPS without a key.
 
 When a change fails, the changes after it are not applied. The state keeps the changes done, and the previous values of the others: the next `terraform plan` shows what is left to apply.
 

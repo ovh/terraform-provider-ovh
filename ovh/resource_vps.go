@@ -103,7 +103,9 @@ func (r *vpsResource) ValidateConfig(ctx context.Context, req resource.ValidateC
 	var sshKey ovhtypes.TfStringValue
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, installation.AtName("send_password_by_email"), &send)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, installation.AtName("ssh_key"), &sshKey)...)
-	if resp.Diagnostics.HasError() || send.IsNull() || send.IsUnknown() || send.ValueBool() || !sshKey.IsNull() {
+	// An empty key is no key.
+	if resp.Diagnostics.HasError() || send.IsNull() || send.IsUnknown() || send.ValueBool() ||
+		sshKey.IsUnknown() || (!sshKey.IsNull() && sshKey.ValueString() != "") {
 		return
 	}
 	resp.Diagnostics.AddAttributeError(installation.AtName("send_password_by_email"),
@@ -233,10 +235,12 @@ func vpsForgetNotReadYet(ctx context.Context, data *VPSResourceModel, private in
 // are known here.
 func (m *VPSResourceModel) installationAfterOrder() bool {
 	set := func(value attr.Value) bool { return value != nil && !value.IsNull() && !value.IsUnknown() }
+	// An empty key or script is no key and no script, as the order installs.
+	nonEmpty := func(value attr.Value) bool { s := vpsKnownString(value); return s != nil && *s != "" }
 	send, _ := vpsAttributeAt(m.Installation, "send_password_by_email").(types.Bool)
 	return set(vpsAttributeAt(m.Installation, "from", "image_id")) ||
-		set(vpsAttributeAt(m.Installation, "ssh_key")) ||
-		set(vpsAttributeAt(m.Installation, "post_installation_script")) ||
+		nonEmpty(vpsAttributeAt(m.Installation, "ssh_key")) ||
+		nonEmpty(vpsAttributeAt(m.Installation, "post_installation_script")) ||
 		(set(send) && !send.ValueBool())
 }
 
@@ -307,7 +311,8 @@ func (r *vpsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 // erased, and checks that the VPS can be installed from the image. The image
 // the configuration does not set (image_id or image_name) is planned null: the
 // VPS is reinstalled from the configured one, and the state does not keep the
-// other one of the former image. While the installation requested at the
+// other one of the former image. So is the script the configuration leaves
+// out: the reinstallation does not run it. While the installation requested at the
 // order is pending, current_state is planned unknown, so that Terraform calls
 // Update, which reinstalls the VPS.
 //
@@ -349,6 +354,16 @@ func (r *vpsResource) modifyUpdatePlan(ctx context.Context, req resource.ModifyP
 		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, from.AtName("image_id"), other)...)
 	case configured("image_id") && !configured("image_name"):
 		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, from.AtName("image_name"), other)...)
+	}
+	// A script left out of the configuration is not sent with the
+	// reinstallation (vpsRebuild.keepConfiguredScript): the state must not
+	// keep it, or setting it back would plan no reinstallation. Unknown when
+	// the reinstallation is only possible, as the image above.
+	script := path.Root("installation").AtName("post_installation_script")
+	if prior := vpsKnownString(vpsAttributeAt(state.Installation, "post_installation_script")); prior != nil && *prior != "" {
+		if value := vpsAttributeAt(config.Installation, "post_installation_script"); value == nil || value.IsNull() {
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, script, other)...)
+		}
 	}
 	resp.Diagnostics.Append(resp.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
@@ -438,9 +453,10 @@ func vpsReplaced(plan, state VPSResourceModel) bool {
 // (vpsChangeWithoutEffect) are only recorded. The state is set even on an
 // error: it holds the steps done.
 func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, data VPSResourceModel
+	var plan, data, config VPSResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	flags, diags := vpsReadPrivate(ctx, req.Private)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -448,6 +464,7 @@ func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	}
 
 	changes := vpsPlannedChanges(plan, data, flags)
+	changes.Rebuild.keepConfiguredScript(config.Installation)
 	if changes.empty() {
 		raw, err := vpsResolveUnknowns(req.Plan.Raw, req.State.Raw)
 		if err != nil {

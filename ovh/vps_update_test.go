@@ -13,8 +13,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
@@ -501,6 +503,11 @@ func TestVPSResourceValidateConfigSendPassword(t *testing.T) {
 			"installation.send_password_by_email": types.BoolValue(false),
 			"installation.ssh_key":                tfStr(vpsTestSshKey),
 		}, true},
+		// An empty key is no key.
+		"false with an empty key": {map[string]attr.Value{
+			"installation.send_password_by_email": types.BoolValue(false),
+			"installation.ssh_key":                tfStr(""),
+		}, false},
 		"false with unknown key": {map[string]attr.Value{
 			"installation.send_password_by_email": types.BoolValue(false),
 			"installation.ssh_key":                ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
@@ -671,13 +678,18 @@ func vpsTestInstallationWith(sshKey, script string) attr.Value {
 		}
 		return tfStr(s)
 	}
+	return vpsTestInstallationOf(value(sshKey), value(script))
+}
+
+// vpsTestInstallationOf is vpsTestInstallation with these key and script values.
+func vpsTestInstallationOf(sshKey, script attr.Value) attr.Value {
 	return types.ObjectValueMust(vpsResourceInstallationAttrTypes(), map[string]attr.Value{
 		"from": types.ObjectValueMust(vpsInstallationFromAttrTypes(), map[string]attr.Value{
 			"image_id":   tfStr(vpsTestDebianId),
 			"image_name": tfStr("Debian 12"),
 		}),
-		"ssh_key":                  value(sshKey),
-		"post_installation_script": value(script),
+		"ssh_key":                  sshKey,
+		"post_installation_script": script,
 		"send_password_by_email":   types.BoolValue(true),
 	})
 }
@@ -722,10 +734,10 @@ func TestVPSResourceInstallationKnown(t *testing.T) {
 		})
 	}
 
-	t.Run("key removed then added back", func(t *testing.T) {
+	t.Run("key set to empty then added back", func(t *testing.T) {
 		api, actions := vpsTestUpdateAPI(t)
 		withKey := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(vpsTestSshKey, "")})
-		withoutKey := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith("", "")})
+		withoutKey := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationOf(tfStr(""), vpsTfStringPtr(nil))})
 
 		removed := vpsTestUpdatePending(t, api, withKey, withoutKey, vpsPrivateInstallationKnown)
 		if removed.Diagnostics.HasError() {
@@ -1104,5 +1116,311 @@ func TestVPSResourceModifyPlanOrderNotDeliveredNoOrderWarning(t *testing.T) {
 	resp := vpsTestModifyPlanUpdate(t, api, state, vpsTestUpdateConfig(t, map[string]attr.Value{"order.options": options}), tfsdk.Plan(plan))
 	if len(resp.Diagnostics) != 0 {
 		t.Errorf("got diagnostics %v, want none", resp.Diagnostics)
+	}
+}
+
+// The key and the script the configuration leaves out keep their state value:
+// removing them plans nothing. An empty key reinstalls the VPS without a key;
+// an empty script is only recorded.
+func TestVPSResourcePlanSshKeyAndScript(t *testing.T) {
+	const script = "#!/bin/sh\ntrue\n"
+	reinstallWarning := "This apply reinstalls VPS " + vpsTestId + ", which erases its disk"
+	prior := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(vpsTestSshKey, script)})
+	for name, tc := range map[string]struct {
+		sshKey, script attr.Value // nil: left out of the configuration
+		reinstalls     bool
+		// changes are the attributes the plan changes, current_state aside. A
+		// reinstallation from image_name plans image_id null, and the script
+		// the configuration leaves out null.
+		changes []string
+	}{
+		"key and script removed":    {},
+		"script removed":            {sshKey: tfStr(vpsTestSshKey)},
+		"unchanged":                 {sshKey: tfStr(vpsTestSshKey), script: tfStr(script)},
+		"key set to empty":          {sshKey: tfStr(""), reinstalls: true, changes: []string{"installation.from.image_id", "installation.post_installation_script", "installation.ssh_key"}},
+		"key changed":               {sshKey: tfStr("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOther other"), reinstalls: true, changes: []string{"installation.from.image_id", "installation.post_installation_script", "installation.ssh_key"}},
+		"script set to empty":       {script: tfStr(""), changes: []string{"installation.post_installation_script"}},
+		"script changed":            {script: tfStr("#!/bin/sh\nfalse\n"), reinstalls: true, changes: []string{"installation.from.image_id", "installation.post_installation_script"}},
+		"key removed, script empty": {script: tfStr(""), changes: []string{"installation.post_installation_script"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			values := map[string]attr.Value{
+				"plan_code":                    tfStr("vps-2025-model1"),
+				"location.region":              tfStr("eu-west-sbg"),
+				"display_name":                 tfStr("web-01"),
+				"installation.from.image_name": tfStr("Debian 12"),
+			}
+			if tc.sshKey != nil {
+				values["installation.ssh_key"] = tc.sshKey
+			}
+			if tc.script != nil {
+				values["installation.post_installation_script"] = tc.script
+			}
+			plan := vpsTestPlan(t, values)
+			config := tfsdk.Config{Schema: plan.Schema, Raw: plan.Raw}
+			resp := vpsTestPlanThroughServer(t, prior, config)
+			var warnings []string
+			for _, d := range resp.Diagnostics {
+				if d.Severity != tfprotov6.DiagnosticSeverityWarning {
+					t.Fatalf("plan: %s: %s", d.Summary, d.Detail)
+				}
+				warnings = append(warnings, d.Detail)
+			}
+			if got := slices.Contains(warnings, reinstallWarning); got != tc.reinstalls {
+				t.Errorf("reinstallation warning = %t, want %t: %q", got, tc.reinstalls, warnings)
+			}
+			planned, err := resp.PlannedState.Unmarshal(prior.Raw.Type())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := vpsUpdatePlanned(planned, prior.Raw, config.Raw, false); got != tc.reinstalls {
+				t.Errorf("update planned = %t, want %t", got, tc.reinstalls)
+			}
+			diffs, err := planned.Diff(prior.Raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var changes []string
+			for _, d := range diffs {
+				// The leaf attributes only: a change also lists its objects.
+				if p := vpsTestDottedPath(d.Path); !strings.HasPrefix(p, "current_state") && !slices.Contains(changes, p) &&
+					d.Value1 != nil && !d.Value1.Type().Is(tftypes.Object{}) {
+					changes = append(changes, p)
+				}
+			}
+			if slices.Sort(changes); !slices.Equal(changes, tc.changes) {
+				t.Errorf("plan changes %q, want %q", changes, tc.changes)
+			}
+		})
+	}
+}
+
+// vpsTestDottedPath is a path of attribute names as a dotted string.
+func vpsTestDottedPath(p *tftypes.AttributePath) string {
+	var names []string
+	for _, step := range p.Steps() {
+		if name, ok := step.(tftypes.AttributeName); ok {
+			names = append(names, string(name))
+		}
+	}
+	return strings.Join(names, ".")
+}
+
+func TestVPSKeepStateWhenUnset(t *testing.T) {
+	unknown := types.StringUnknown()
+	for name, tc := range map[string]struct {
+		config, state, plan, want types.String
+	}{
+		"left out":             {config: types.StringNull(), state: types.StringValue("k"), plan: unknown, want: types.StringValue("k")},
+		"left out at creation": {config: types.StringNull(), state: types.StringNull(), plan: unknown, want: types.StringNull()},
+		"set":                  {config: types.StringValue("n"), state: types.StringValue("k"), plan: types.StringValue("n"), want: types.StringValue("n")},
+		"empty":                {config: types.StringValue(""), state: types.StringValue("k"), plan: types.StringValue(""), want: types.StringValue("")},
+		"unknown at plan time": {config: unknown, state: types.StringValue("k"), plan: unknown, want: unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := &planmodifier.StringResponse{PlanValue: tc.plan}
+			vpsKeepStateWhenUnset().PlanModifyString(context.Background(), planmodifier.StringRequest{
+				ConfigValue: tc.config, StateValue: tc.state, PlanValue: tc.plan,
+			}, resp)
+			if !resp.PlanValue.Equal(tc.want) {
+				t.Errorf("planned %v, want %v", resp.PlanValue, tc.want)
+			}
+		})
+	}
+}
+
+func TestVPSRebuildBody(t *testing.T) {
+	str := func(s string) *string { return &s }
+	for name, tc := range map[string]struct {
+		rebuild vpsRebuild
+		want    string
+	}{
+		"key and script": {vpsRebuild{SshKey: str("k"), PostInstallScript: str("s"), SendPasswordByEmail: false},
+			`{"imageId":"i","publicSshKey":"k","postInstallScript":"s","doNotSendPassword":true}`},
+		"none":         {vpsRebuild{SendPasswordByEmail: true}, `{"imageId":"i"}`},
+		"empty key":    {vpsRebuild{SshKey: str(""), SendPasswordByEmail: false}, `{"imageId":"i"}`},
+		"empty script": {vpsRebuild{SshKey: str("k"), PostInstallScript: str(""), SendPasswordByEmail: true}, `{"imageId":"i","publicSshKey":"k","doNotSendPassword":false}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := json.Marshal(tc.rebuild.body("i"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("body %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// vpsTestCheckInstallationAsPlanned checks that the installation of the state
+// is the planned one: Terraform refuses an apply whose result differs from a
+// known planned value.
+func vpsTestCheckInstallationAsPlanned(t *testing.T, state, plan tftypes.Value) {
+	t.Helper()
+	for _, name := range []string{"from.image_id", "from.image_name", "ssh_key", "post_installation_script", "send_password_by_email"} {
+		dotted := "installation." + name
+		if got, want := vpsTestValue(t, state, dotted), vpsTestValue(t, plan, dotted); got != want {
+			t.Errorf("%s = %s after the update, planned %s", dotted, got, want)
+		}
+	}
+}
+
+// vpsTestUpdateWithConfig runs the Update of the resource from the state to the
+// plan, with the configuration and a private state holding keys.
+func vpsTestUpdateWithConfig(t *testing.T, api *vpsTestAPI, state tfsdk.State, plan tfsdk.Plan, config tfsdk.Plan, keys ...string) *resource.UpdateResponse {
+	t.Helper()
+	r := &vpsResource{config: api.config(t)}
+	req := resource.UpdateRequest{
+		Plan:   plan,
+		Config: tfsdk.Config{Schema: config.Schema, Raw: config.Raw},
+		State:  state,
+	}
+	vpsTestNewPrivate(t, &req.Private, keys...)
+	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: state.Schema, Raw: state.Raw.Copy()}, Private: req.Private}
+	r.Update(context.Background(), req, resp)
+	return resp
+}
+
+// A script removed from the configuration is not run by a reinstallation
+// planned for another reason: the plan sets it null, so that setting it back
+// reinstalls the VPS. The key left out is kept.
+func TestVPSResourceScriptRemovedThenReinstalled(t *testing.T) {
+	const script = "#!/bin/sh\ntrue\n"
+	const oldKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOld old"
+	reinstallWarning := "This apply reinstalls VPS " + vpsTestId + ", which erases its disk"
+	api, actions := vpsTestUpdateAPI(t)
+	state := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(oldKey, script)})
+
+	// The key changes, the script is removed: the framework plans the
+	// script of the state (vpsKeepStateWhenUnset).
+	config := vpsTestUpdateConfig(t, map[string]attr.Value{"installation.ssh_key": tfStr(vpsTestSshKey)})
+	planned := vpsTestModifyPlanUpdate(t, api, state, config,
+		tfsdk.Plan(vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(vpsTestSshKey, script)})),
+		vpsPrivateInstallationKnown)
+	if planned.Diagnostics.HasError() {
+		t.Fatalf("unexpected plan error: %v", planned.Diagnostics)
+	}
+	if !slices.ContainsFunc(planned.Diagnostics.Warnings(), func(d diag.Diagnostic) bool { return d.Detail() == reinstallWarning }) {
+		t.Errorf("warnings %v, want %q", planned.Diagnostics.Warnings(), reinstallWarning)
+	}
+	if got := vpsTestValue(t, planned.Plan.Raw, "installation.post_installation_script"); got != "<null>" {
+		t.Fatalf("installation.post_installation_script planned %s, want <null>", got)
+	}
+
+	resp := vpsTestUpdateWithConfig(t, api, state, planned.Plan, config, vpsPrivateInstallationKnown)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected update error: %v", resp.Diagnostics)
+	}
+	requests := actions.list()
+	if got := vpsTestActionNames(requests); !slices.Equal(got, []string{"POST /rebuild"}) {
+		t.Fatalf("got requests %q, want the reinstallation", got)
+	}
+	vpsTestCheckBody(t, "rebuild", vpsTestActionBody(t, requests, "POST /rebuild"),
+		`{"imageId":"`+vpsTestDebianId+`","publicSshKey":"`+vpsTestSshKey+`","doNotSendPassword":false}`)
+	vpsTestCheckInstallationAsPlanned(t, resp.State.Raw, planned.Plan.Raw)
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"installation.ssh_key":                  vpsTestSshKey,
+		"installation.post_installation_script": "<null>",
+	})
+
+	// Setting the script back reinstalls the VPS.
+	reinstalled := tfsdk.State{Schema: resp.State.Schema, Raw: resp.State.Raw}
+	back := vpsTestModifyPlanUpdate(t, api, reinstalled,
+		vpsTestUpdateConfig(t, map[string]attr.Value{
+			"installation.ssh_key":                  tfStr(vpsTestSshKey),
+			"installation.post_installation_script": tfStr(script),
+		}),
+		tfsdk.Plan(vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(vpsTestSshKey, script)})),
+		vpsTestPrivateKeys(t, resp.Private)...)
+	if back.Diagnostics.HasError() {
+		t.Fatalf("unexpected plan error: %v", back.Diagnostics)
+	}
+	if !slices.ContainsFunc(back.Diagnostics.Warnings(), func(d diag.Diagnostic) bool { return d.Detail() == reinstallWarning }) {
+		t.Errorf("setting the script back: warnings %v, want %q", back.Diagnostics.Warnings(), reinstallWarning)
+	}
+}
+
+// When the reinstallation is only possible, the script the configuration
+// leaves out is planned unknown: the plan made at apply time sets it null if
+// the VPS is reinstalled, or keeps it.
+func TestVPSResourceScriptRemovedMayReinstall(t *testing.T) {
+	const script = "#!/bin/sh\ntrue\n"
+	const oldKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOld old"
+	unknown := ovhtypes.TfStringValue{StringValue: types.StringUnknown()}
+	api, _ := vpsTestUpdateAPI(t)
+	state := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(oldKey, script)})
+
+	atPlan := vpsTestModifyPlanUpdate(t, api, state,
+		vpsTestUpdateConfig(t, map[string]attr.Value{"installation.ssh_key": unknown}),
+		tfsdk.Plan(vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationOf(unknown, tfStr(script))})),
+		vpsPrivateInstallationKnown)
+	if atPlan.Diagnostics.HasError() {
+		t.Fatalf("unexpected plan error: %v", atPlan.Diagnostics)
+	}
+	if got := vpsTestValue(t, atPlan.Plan.Raw, "installation.post_installation_script"); got != "<unknown>" {
+		t.Fatalf("installation.post_installation_script planned %s, want <unknown>", got)
+	}
+
+	for name, tc := range map[string]struct {
+		key, want string
+	}{
+		"reinstalled":     {vpsTestSshKey, "<null>"},
+		"not reinstalled": {oldKey, script},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := vpsTestUpdateConfig(t, map[string]attr.Value{"installation.ssh_key": tfStr(tc.key)})
+			atApply := vpsTestModifyPlanUpdate(t, api, state, config,
+				tfsdk.Plan(vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallationWith(tc.key, script)})),
+				vpsPrivateInstallationKnown)
+			if atApply.Diagnostics.HasError() {
+				t.Fatalf("unexpected apply plan error: %v", atApply.Diagnostics)
+			}
+			vpsTestCheckPlansConsistent(t, atPlan.Plan.Raw, atApply.Plan.Raw)
+			if got := vpsTestValue(t, atApply.Plan.Raw, "installation.post_installation_script"); got != tc.want {
+				t.Errorf("installation.post_installation_script planned %s at apply, want %s", got, tc.want)
+			}
+			resp := vpsTestUpdateWithConfig(t, api, state, atApply.Plan, config, vpsPrivateInstallationKnown)
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("unexpected update error: %v", resp.Diagnostics)
+			}
+			vpsTestCheckInstallationAsPlanned(t, resp.State.Raw, atApply.Plan.Raw)
+		})
+	}
+}
+
+// A reinstallation whose task cannot be read any more is not still running:
+// the error tells it, and the state holds the new installation.
+func TestVPSResourceUpdateRebuildWaitFails(t *testing.T) {
+	api, actions := vpsTestUpdateAPI(t)
+	api.handle("POST "+vpsTestBase+"/rebuild", func(body []byte) any {
+		actions.add("POST "+vpsTestBase+"/rebuild", body)
+		return map[string]any{"id": 7, "type": "reinstallVm", "state": "todo"}
+	})
+	api.handle("GET "+vpsTestTaskPath(7), func([]byte) any {
+		return vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}
+	})
+	state := vpsTestUpdateState(t, nil)
+	plan := vpsTestUpdateState(t, map[string]attr.Value{"installation": vpsTestInstallation(tfStr(vpsTestSshKey))})
+
+	resp := vpsTestUpdatePending(t, api, state, plan, vpsPrivateInstallationPending)
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error: the task of the reinstallation cannot be read")
+	}
+	d := resp.Diagnostics.Errors()[0]
+	if want := "Error waiting for the reinstallation of VPS " + vpsTestId; d.Summary() != want {
+		t.Errorf("error %q, want %q", d.Summary(), want)
+	}
+	for _, want := range []string{"accepted the reinstallation", "the state holds the new installation", "403", "This call has not been granted"} {
+		if !strings.Contains(d.Detail(), want) {
+			t.Errorf("detail %q lacks %q", d.Detail(), want)
+		}
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{"installation.ssh_key": vpsTestSshKey})
+	if vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is still set: the next plan would reinstall the VPS again")
+	}
+	if !vpsTestHasKey(t, resp.Private, vpsPrivateInstallationKnown) {
+		t.Error("installation_known is not set after the reinstallation")
 	}
 }
