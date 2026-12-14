@@ -8,8 +8,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/resources/cloud_project_rancher"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/resources/cloud_project_rancher"
 )
 
 var _ resource.ResourceWithConfigure = (*cloudProjectRancherResource)(nil)

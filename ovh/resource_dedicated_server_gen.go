@@ -22,7 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 func DedicatedServerResourceSchema(ctx context.Context) schema.Schema {

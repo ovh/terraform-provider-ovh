@@ -1,4 +1,4 @@
-module github.com/ovh/terraform-provider-ovh/v2
+module github.com/ovh/terraform-provider-ovh/v3
 
 go 1.27.3
 

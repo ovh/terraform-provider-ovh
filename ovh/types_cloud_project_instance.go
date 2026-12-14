@@ -8,8 +8,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 type AutoBackup struct {

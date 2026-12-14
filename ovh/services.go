@@ -11,7 +11,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 // IAM mirrors the service displayName asynchronously and can lag well behind

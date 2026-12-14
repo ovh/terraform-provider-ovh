@@ -7,8 +7,8 @@ import (
 	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 var _ resource.ResourceWithConfigure = (*cloudProjectAlertingResource)(nil)

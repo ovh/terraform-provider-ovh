@@ -15,7 +15,7 @@ builds:
   flags:
     - -trimpath
   ldflags:
-    - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X github.com/ovh/terraform-provider-ovh/v2/ovh.providerVersion={{.Version}} -X github.com/ovh/terraform-provider-ovh/v2/ovh.providerCommit={{.Commit}}'
+    - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X github.com/ovh/terraform-provider-ovh/v3/ovh.providerVersion={{.Version}} -X github.com/ovh/terraform-provider-ovh/v3/ovh.providerCommit={{.Commit}}'
   goos:
     - freebsd
     - windows

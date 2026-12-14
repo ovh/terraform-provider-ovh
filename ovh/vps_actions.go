@@ -16,7 +16,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/ovh/go-ovh/ovh"
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 // vpsV1Task is the part of vps.Task, the answer of the API v1 actions of a

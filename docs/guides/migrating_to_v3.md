@@ -144,6 +144,53 @@ resource "ovh_cloud_instance" "boot_from_volume" {
 
 ~> A configuration that set neither `volume_ids` nor `volumes` needs no change: the current attachments are kept. To detach every data volume, set `volumes = []`.
 
+## `ovh_dedicated_server_update`: removed
+
+The `ovh_dedicated_server_update` resource, deprecated since v2.0.0, is removed. Manage the server with `ovh_dedicated_server`, which takes the same attributes (`boot_id`, `boot_script`, `efi_bootloader_path`, `monitoring`, `state`, `display_name`): import the server into it, and remove `ovh_dedicated_server_update` from the state without touching the server.
+
+```terraform
+# v2
+resource "ovh_dedicated_server_update" "server" {
+  service_name = "<service name>"
+  boot_id      = data.ovh_dedicated_server_boots.rescue.result[0]
+  monitoring   = true
+  state        = "ok"
+  display_name = "Some human-readable name"
+}
+```
+
+```terraform
+# v3
+import {
+  to = ovh_dedicated_server.server
+  id = "<service name>"
+}
+
+resource "ovh_dedicated_server" "server" {
+  boot_id                    = data.ovh_dedicated_server_boots.rescue.result[0]
+  monitoring                 = true
+  state                      = "ok"
+  display_name               = "Some human-readable name"
+  keep_service_after_destroy = true
+}
+
+removed {
+  from = ovh_dedicated_server_update.server
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+The `import` block needs Terraform 1.5 or later, and the `removed` block Terraform 1.7 or later. Delete both blocks once the change is applied.
+
+!> Destroying `ovh_dedicated_server_update` only removed it from the state, while destroying `ovh_dedicated_server` terminates the server. Keep `keep_service_after_destroy = true` to keep the v2 behavior, and apply it before any destroy, so that the value is in the state.
+
+## `ovh_vrack_ip`: `zone` removed
+
+The read-only `zone` attribute of the `ovh_vrack_ip` resource is removed. Delete every expression that reads `ovh_vrack_ip.<name>.zone`. The configuration of the resource does not change, and the upgrade plans no change on the IP block.
+
 ## `ovh_vrackservices`: service ranges moved out of the subnets
 
 The `ovh_vrackservices` resource and the `ovh_vrackservices` and `ovh_vrackservicess` data sources follow the vRack Services API revision that adds BGP. The service ranges are no longer nested in the subnets, each subnet names its availability zone, and the product status becomes a configuration status.
@@ -398,3 +445,7 @@ resource "ovh_vps" "web" {
 !> Check the first `terraform plan` after the upgrade. When `plan_code` or `region` differ from the state, Terraform replaces the VPS: it terminates it and orders a new one. Copy them from `terraform state show`: for a VPS that v2 ordered, the state keeps the plan of its order, even when the VPS changed plan since. A difference of `installation.from`, `installation.ssh_key` or `installation.post_installation_script` reinstalls the VPS, which erases its disk: set `installation.from.image_name` to the value of the state to keep the VPS as it is.
 
 ~> Your consumer key needs the access rules `GET /vps` and `GET /vps/*`, `GET /location` to read the region (without it, `region` is null, with a warning), and, for a VPS that v2 imported, `GET /services` and `GET /services/*`. Access rules do not include the API version.
+
+## Go module path
+
+The Go module path becomes `github.com/ovh/terraform-provider-ovh/v3`. Terraform configurations are not affected: this only concerns Go code that imports the provider packages. Replace `github.com/ovh/terraform-provider-ovh/v2` with `github.com/ovh/terraform-provider-ovh/v3` in its imports and in its `go.mod`.

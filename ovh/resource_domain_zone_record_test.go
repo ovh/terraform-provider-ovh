@@ -21,7 +21,7 @@ import (
 	ovhsdk "github.com/ovh/go-ovh/ovh"
 	"go.uber.org/ratelimit"
 
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/ovhwrap"
 )
 
 func init() {

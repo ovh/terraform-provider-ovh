@@ -2,7 +2,7 @@ package ovh
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v3/ovh/types"
 )
 
 type CloudStorageObjectBucketReplicationJobAPIResponse struct {

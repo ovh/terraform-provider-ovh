@@ -14,7 +14,7 @@ import (
 	"github.com/ovh/go-ovh/ovh"
 	"golang.org/x/exp/slices"
 
-	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
+	"github.com/ovh/terraform-provider-ovh/v3/ovh/helpers"
 )
 
 func resourceDbaasLogsOutputOpensearchAlias() *schema.Resource {
