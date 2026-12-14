@@ -31,6 +31,13 @@ type vpsBackend interface {
 // newVPSBackend returns the backend the provider uses: API v1 until API v2
 // serves VPS.
 func newVPSBackend(config *Config) vpsBackend {
+	return newVPSV1Backend(config)
+}
+
+// newVPSV1Backend returns the API v1 backend. The resource calls it directly:
+// it tells a VPS not found from an expired one, which the vpsBackend interface
+// does not.
+func newVPSV1Backend(config *Config) *vpsV1Backend {
 	cache, _ := vpsLocationCaches.LoadOrStore(config.OVHClient, &vpsLocationCache{})
 	return &vpsV1Backend{client: config.OVHClient, locations: cache.(*vpsLocationCache)}
 }
@@ -97,6 +104,10 @@ const vpsV1ListParallelism = 8
 // errVPSNotFound wraps the error of a VPS whose GET /vps/{serviceName}
 // answers 404.
 var errVPSNotFound = errors.New("VPS not found")
+
+// errVPSExpired wraps the error of a VPS whose GET /vps/{serviceName}
+// answers vpsV1StatusExpired.
+var errVPSExpired = errors.New("VPS expired")
 
 // vpsV1Backend reads VPS through the API v1 routes /vps/{serviceName}/...
 // API v1 keeps no target: the target specification is the current state.
@@ -276,7 +287,8 @@ func (b *vpsV1Backend) loadLocations(ctx context.Context) (vpsV1Locations, error
 
 // read reads one VPS, after GET /v2/location. The diagnostics only hold
 // warnings; err is the first failure, wrapping errVPSNotFound when
-// GET /vps/{serviceName} answers 404.
+// GET /vps/{serviceName} answers 404, and errVPSExpired when it answers
+// vpsV1StatusExpired.
 func (b *vpsV1Backend) read(ctx context.Context, id string) (*VPSAPIServer, diag.Diagnostics, error) {
 	locations, err := b.loadLocations(ctx)
 	if err != nil {
@@ -294,6 +306,9 @@ func (b *vpsV1Backend) readWithLocations(ctx context.Context, id string, locatio
 	if err := b.client.GetWithContext(ctx, base, &vps); err != nil {
 		if vpsAPIStatus(err) == http.StatusNotFound {
 			return nil, diags, fmt.Errorf("%w: GET %s answered: %w", errVPSNotFound, base, err)
+		}
+		if vpsAPIStatus(err) == vpsV1StatusExpired {
+			return nil, diags, fmt.Errorf("%w: GET %s answered: %w", errVPSExpired, base, err)
 		}
 		return nil, diags, fmt.Errorf("calling GET %s: %w", base, err)
 	}
