@@ -1217,6 +1217,123 @@ func TestVPSResourceCreateWaitsThroughTransientErrors(t *testing.T) {
 	})
 }
 
+// An answer 401 or 403 ends the waits at once, with the error: the credentials
+// cannot read the route, waiting until the timeout does not change it. A 404 or
+// a 500 is waited through.
+func TestVPSWaitsStopOnAuthErrors(t *testing.T) {
+	vpsTestFastPolls(t)
+	waits := map[string]struct {
+		path  string
+		ready any
+		wait  func(ctx context.Context, config *Config) error
+	}{
+		"vpsWaitOrderDelivered": {
+			path:  vpsTestOrderStatusPath,
+			ready: vpsOrderDelivered,
+			wait: func(ctx context.Context, config *Config) error {
+				return vpsWaitOrderDelivered(ctx, config.OVHClient, vpsTestOrderId, time.Minute)
+			},
+		},
+		"vpsWaitReady": {
+			path:  vpsTestBase,
+			ready: vpsTestRunningVPS,
+			wait: func(ctx context.Context, config *Config) error {
+				return vpsWaitReady(ctx, config.OVHClient, vpsTestId, time.Minute)
+			},
+		},
+	}
+	answers := map[string]struct {
+		code      int
+		message   string
+		stops     bool
+		wantCalls int
+	}{
+		"403":              {code: http.StatusForbidden, message: "This call has not been granted", stops: true, wantCalls: 1},
+		"401":              {code: http.StatusUnauthorized, message: "This credential is not valid", stops: true, wantCalls: 1},
+		"404 then success": {code: http.StatusNotFound, message: "Not found", wantCalls: 2},
+		"500 then success": {code: 500, message: "Internal error", wantCalls: 2},
+	}
+	for waitName, w := range waits {
+		for answerName, a := range answers {
+			t.Run(waitName+"/"+answerName, func(t *testing.T) {
+				api := newVPSTestAPI()
+				api.handle("GET "+w.path, vpsTestSequence(vpsTestStatus{code: a.code, message: a.message}, w.ready))
+
+				err := w.wait(context.Background(), api.config(t))
+				if got := api.count("GET " + w.path); got != a.wantCalls {
+					t.Errorf("GET %s called %d times, want %d", w.path, got, a.wantCalls)
+				}
+				if !a.stops {
+					if err != nil {
+						t.Fatalf("the wait must go on after %d: %s", a.code, err)
+					}
+					return
+				}
+				if err == nil {
+					t.Fatalf("the wait must end on %d", a.code)
+				}
+				if got := vpsAPIStatus(err); got != a.code {
+					t.Errorf("status of %q: %d, want %d", err, got, a.code)
+				}
+				if want := "calling GET " + strings.TrimPrefix(w.path, "/1.0"); !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not name the route (%s)", err, want)
+				}
+				if vpsWaitStopped(err) {
+					t.Errorf("error %q is not a timeout nor an interruption", err)
+				}
+			})
+		}
+	}
+}
+
+// After the payment, an answer 403 ends Create at once, with an error that
+// tells the VPS is ordered and to untaint it, not that the delivery timed out.
+// The VPS stays marked as never read.
+func TestVPSResourceCreateAuthErrorAfterPayment(t *testing.T) {
+	forbidden := vpsTestStatus{code: http.StatusForbidden, message: "This call has not been granted"}
+	cases := map[string]struct {
+		path    string
+		summary string
+		id      string
+	}{
+		"order status": {path: vpsTestOrderStatusPath, summary: fmt.Sprintf("Error waiting for the delivery of VPS order %d", vpsTestOrderId), id: "<null>"},
+		"VPS":          {path: vpsTestBase, summary: "Error waiting for VPS " + vpsTestId, id: vpsTestId},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			api, _ := vpsTestOrderAPI(t)
+			api.set(c.path, forbidden)
+
+			resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, nil))
+			if n := resp.Diagnostics.ErrorsCount(); n != 1 {
+				t.Fatalf("got %d errors, want 1: %v", n, resp.Diagnostics)
+			}
+			d := resp.Diagnostics.Errors()[0]
+			if d.Summary() != c.summary {
+				t.Errorf("summary %q, want %q", d.Summary(), c.summary)
+			}
+			for _, want := range []string{"403", "The order is paid", "terraform untaint"} {
+				if !strings.Contains(d.Detail(), want) {
+					t.Errorf("detail %q does not contain %q", d.Detail(), want)
+				}
+			}
+			if text := strings.ToLower(d.Summary() + d.Detail()); strings.Contains(text, "timeout") || strings.Contains(text, "not delivered yet") || strings.Contains(text, "not ready yet") {
+				t.Errorf("error %q: %q tells of a timeout", d.Summary(), d.Detail())
+			}
+			if got := api.count("GET " + c.path); got != 1 {
+				t.Errorf("GET %s called %d times, want 1: a 403 ends the wait", c.path, got)
+			}
+			vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+				"id":             c.id,
+				"order.order_id": fmt.Sprint(vpsTestOrderId),
+			})
+			if !vpsTestHasKey(t, resp.Private, vpsPrivateNotReadYet) {
+				t.Errorf("Create removed %s from the private state", vpsPrivateNotReadYet)
+			}
+		})
+	}
+}
+
 // A cancelled order is final: no VPS will be delivered, the resource is to be
 // removed from the state.
 func TestVPSResourceCreateOrderCancelled(t *testing.T) {

@@ -266,7 +266,7 @@ The order is paid: it is kept in the state, in `order.order_id`, and `terraform 
 terraform untaint ovh_vps.web
 ```
 
-The same goes when `terraform apply` is interrupted while it waits, or fails on any other error after the payment: the error tells to run `terraform untaint`. While it waits, a transient API error does not end the wait.
+The same goes when `terraform apply` is interrupted while it waits, or fails on any other error after the payment: the error tells to run `terraform untaint`. While it waits, an API error such as 404, 429 or 5xx does not end the wait, but an answer 401 or 403 ends it at once: your credentials are not allowed to make the call, for instance because an access rule is missing from your consumer key.
 
 The next `terraform plan` or `terraform apply` checks the delivery of the order once, without waiting. While the order is not delivered, it emits a warning and leaves the state as it is. Once it is delivered, it fills `id` and reads the VPS. Until API v1 serves the delivered VPS, the VPS stays in the state, with a warning.
 

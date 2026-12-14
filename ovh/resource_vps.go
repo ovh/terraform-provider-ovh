@@ -39,8 +39,8 @@ var (
 	vpsPollInterval = 30 * time.Second
 )
 
-// vpsDeliveryPendingHint ends the error of a delivery that did not end in
-// time.
+// vpsDeliveryPendingHint ends the errors of Create after the payment: a
+// delivery that did not end in time, an interruption, or an API error.
 const vpsDeliveryPendingHint = "The order is paid and kept in the state (order.order_id). " +
 	"Terraform marks the resource as tainted: run terraform untaint on it, so that the next apply does not order a new VPS. " +
 	"The next plan or apply checks the delivery again."
@@ -588,6 +588,9 @@ func (r *vpsResource) refresh(ctx context.Context, data *VPSResourceModel) (foun
 }
 
 // vpsWaitOrderDelivered waits at most timeout for the order to be delivered.
+// A cancelled order, or an answer 401 or 403 (the credentials cannot read the
+// order: waiting does not change it), ends the wait with the error. Any other
+// error is waited through: the order is paid.
 func vpsWaitOrderDelivered(ctx context.Context, client *ovhwrap.Client, orderID int64, timeout time.Duration) error {
 	conf := &retry.StateChangeConf{
 		Pending: []string{"pending"},
@@ -596,10 +599,11 @@ func vpsWaitOrderDelivered(ctx context.Context, client *ovhwrap.Client, orderID 
 			status, err := vpsOrderStatus(ctx, client, orderID)
 			var cancelled *vpsOrderCancelledError
 			switch {
-			case errors.As(err, &cancelled):
+			case errors.As(err, &cancelled), vpsAuthRefused(err):
 				return nil, "", err
 			case err != nil:
-				// A transient error does not end the wait: the order is paid.
+				// Any other error (429, 5xx, network) does not end the wait:
+				// the order is paid.
 				log.Printf("[WARN] VPS order %d: %s", orderID, err)
 				return err.Error(), "pending", nil
 			case status == vpsOrderDelivered:
@@ -616,8 +620,10 @@ func vpsWaitOrderDelivered(ctx context.Context, client *ovhwrap.Client, orderID 
 }
 
 // vpsWaitReady waits at most timeout for the VPS to leave its transitional
-// states (installing, rebooting...). A VPS API v1 does not know yet is waited
-// for too.
+// states (installing, rebooting...). A VPS API v1 does not know yet (404) is
+// waited for too, and so is any other error (429, 5xx, network), but an answer
+// 401 or 403, which ends the wait with the error: the credentials cannot read
+// the VPS, waiting does not change it.
 func vpsWaitReady(ctx context.Context, client *ovhwrap.Client, id string, timeout time.Duration) error {
 	endpoint := "/vps/" + url.PathEscape(id)
 	conf := &retry.StateChangeConf{
@@ -626,9 +632,13 @@ func vpsWaitReady(ctx context.Context, client *ovhwrap.Client, id string, timeou
 		Refresh: func() (any, string, error) {
 			var vps vpsV1
 			if err := client.GetWithContext(ctx, endpoint, &vps); err != nil {
+				err = fmt.Errorf("calling GET %s: %w", endpoint, err)
+				if vpsAuthRefused(err) {
+					return nil, "", err
+				}
 				// Not known to API v1 yet (404), or a transient error: the VPS is
 				// paid, so the wait goes on.
-				log.Printf("[WARN] VPS %s: calling GET %s: %s", id, endpoint, err)
+				log.Printf("[WARN] VPS %s: %s", id, err)
 				return vps, "unknown", nil
 			}
 			if target, _ := vpsPowerStatesFromV1(vps.State); target == nil {
@@ -644,7 +654,16 @@ func vpsWaitReady(ctx context.Context, client *ovhwrap.Client, id string, timeou
 	return err
 }
 
-// vpsWaitStopped tells whether a wait ended on its timeout, or was interrupted.
+// vpsAuthRefused tells whether err is an answer 401 or 403 of the API: the
+// credentials are not allowed to call the route, and calling it again does not
+// change it.
+func vpsAuthRefused(err error) bool {
+	status := vpsAPIStatus(err)
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
+}
+
+// vpsWaitStopped tells whether a wait ended on its timeout, or was interrupted:
+// not on an error of the API, such as 401 or 403.
 func vpsWaitStopped(err error) bool {
 	var timeout *retry.TimeoutError
 	return errors.As(err, &timeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
