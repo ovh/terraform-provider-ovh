@@ -210,8 +210,8 @@ func TestVPSV1BackendGet(t *testing.T) {
 	if current.PowerState != "ACTIVE" {
 		t.Errorf("CurrentState.PowerState = %q, want ACTIVE", current.PowerState)
 	}
-	if current.Location.Region == nil || *current.Location.Region != "eu-west-gra" {
-		t.Errorf("CurrentState.Location.Region = %v, want eu-west-gra", current.Location.Region)
+	if current.Location.Region == nil || *current.Location.Region != "EU-WEST-GRA" {
+		t.Errorf("CurrentState.Location.Region = %v, want EU-WEST-GRA", current.Location.Region)
 	}
 	if want := (VPSAPIHardware{Vcpus: 4, Ram: 8192, Disk: 160}); current.Model != want {
 		t.Errorf("CurrentState.Model = %+v, want %+v", current.Model, want)
@@ -366,8 +366,8 @@ func TestVPSV1BackendGetLocationsError(t *testing.T) {
 
 	api.set("/v2/location", vpsTestLocations)
 	srv, _ := vpsTestGet(t, backend)
-	if srv.CurrentState.Location.Region == nil || *srv.CurrentState.Location.Region != "eu-west-gra" {
-		t.Errorf("CurrentState.Location.Region = %v, want eu-west-gra", srv.CurrentState.Location.Region)
+	if srv.CurrentState.Location.Region == nil || *srv.CurrentState.Location.Region != "EU-WEST-GRA" {
+		t.Errorf("CurrentState.Location.Region = %v, want EU-WEST-GRA", srv.CurrentState.Location.Region)
 	}
 }
 

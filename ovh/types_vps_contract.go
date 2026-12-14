@@ -82,7 +82,9 @@ type VPSAPICurrentInstallation struct {
 
 // VPSAPILocation is vps.server.Location.
 type VPSAPILocation struct {
-	// Region is nil when the datacenter of the VPS matches no known region.
+	// Region is the region name of GET /v2/location in upper case, such as
+	// EU-WEST-GRA (vpsRegionFromAPI). It is nil when the datacenter of the VPS
+	// matches no known region.
 	Region *string `json:"region"`
 }
 

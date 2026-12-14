@@ -388,7 +388,8 @@ func (b *vpsV1Backend) ipAddresses(ctx context.Context, base string) ([]VPSAPIIP
 	return ipAddresses, nil
 }
 
-// region returns the region of the VPS, nil with a warning when the
+// region returns the region of the VPS, as Terraform writes it
+// (vpsRegionFromAPI), nil with a warning when the
 // credentials are not allowed to call GET /v2/location (such as a key whose
 // access rules only allow GET /vps/*) or when the datacenter code matches no
 // region.
@@ -410,7 +411,7 @@ func (b *vpsV1Backend) region(ctx context.Context, id, base string, locations vp
 		return nil, diags, nil
 	}
 
-	region, ok := vpsRegionFromDatacenterCode(datacenter.Name, locations.list)
+	name, ok := vpsRegionFromDatacenterCode(datacenter.Name, locations.list)
 	if !ok {
 		diags.AddWarning(
 			fmt.Sprintf("Unknown region for VPS %s", id),
@@ -418,6 +419,7 @@ func (b *vpsV1Backend) region(ctx context.Context, id, base string, locations vp
 		)
 		return nil, diags, nil
 	}
+	region := vpsRegionFromAPI(name)
 	return &region, diags, nil
 }
 

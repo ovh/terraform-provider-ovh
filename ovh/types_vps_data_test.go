@@ -17,7 +17,7 @@ func vpsTestServer() *VPSAPIServer {
 	active := "ACTIVE"
 	imageId := "3c1e5a4e-8d55-4f39-9b5c-9d9c3a1b2c3d"
 	imageName := "Debian 12"
-	region := "eu-west-gra"
+	region := "EU-WEST-GRA"
 	cron := "0 3 * * *"
 	rotation := int64(7)
 	displayName := "web-01"
@@ -93,8 +93,8 @@ func TestVPSDataModelMergeWith(t *testing.T) {
 	if got := m.PowerState.ValueString(); got != "ACTIVE" {
 		t.Errorf("power_state = %q, want ACTIVE", got)
 	}
-	if got := vpsTestString(t, vpsTestAttr(t, m.Location, "region")); got != "eu-west-gra" {
-		t.Errorf("location.region = %q, want eu-west-gra", got)
+	if got := vpsTestString(t, vpsTestAttr(t, m.Location, "region")); got != "EU-WEST-GRA" {
+		t.Errorf("location.region = %q, want EU-WEST-GRA", got)
 	}
 	// API v1 keeps no request: the image is only in current_state.
 	for _, name := range []string{"image_id", "image_name"} {
@@ -119,8 +119,8 @@ func TestVPSDataModelMergeWith(t *testing.T) {
 	}
 
 	cs := m.CurrentState
-	if got := vpsTestString(t, vpsTestAttr(t, cs, "location", "region")); got != "eu-west-gra" {
-		t.Errorf("current_state.location.region = %q, want eu-west-gra", got)
+	if got := vpsTestString(t, vpsTestAttr(t, cs, "location", "region")); got != "EU-WEST-GRA" {
+		t.Errorf("current_state.location.region = %q, want EU-WEST-GRA", got)
 	}
 	if got := vpsTestString(t, vpsTestAttr(t, cs, "power_state")); got != "ACTIVE" {
 		t.Errorf("current_state.power_state = %q, want ACTIVE", got)

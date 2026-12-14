@@ -87,7 +87,7 @@ Read-Only:
 
 Read-Only:
 
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
+- `region` (String) OVHcloud region code in upper case, such as EU-WEST-GRA. Null when the datacenter of the VPS matches no known region
 
 
 <a id="nestedatt--current_state--model"></a>
@@ -171,7 +171,7 @@ Read-Only:
 
 Read-Only:
 
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
+- `region` (String) OVHcloud region code in upper case, such as EU-WEST-GRA. Null when the datacenter of the VPS matches no known region
 
 
 <a id="nestedatt--options"></a>

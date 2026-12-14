@@ -26,7 +26,7 @@ Select the VPS of a region:
 data "ovh_vpss" "all" {}
 
 output "vps_in_gravelines" {
-  value = [for vps in data.ovh_vpss.all.vps : vps.id if vps.location.region == "eu-west-gra"]
+  value = [for vps in data.ovh_vpss.all.vps : vps.id if vps.location.region == "EU-WEST-GRA"]
 }
 ```
 
@@ -95,7 +95,7 @@ Read-Only:
 
 Read-Only:
 
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
+- `region` (String) OVHcloud region code in upper case, such as EU-WEST-GRA. Null when the datacenter of the VPS matches no known region
 
 
 <a id="nestedatt--vps--current_state--model"></a>
@@ -179,7 +179,7 @@ Read-Only:
 
 Read-Only:
 
-- `region` (String) OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region
+- `region` (String) OVHcloud region code in upper case, such as EU-WEST-GRA. Null when the datacenter of the VPS matches no known region
 
 
 <a id="nestedatt--vps--options"></a>

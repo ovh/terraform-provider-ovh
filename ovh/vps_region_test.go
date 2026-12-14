@@ -37,6 +37,22 @@ func TestVPSRegionFromDatacenterCode(t *testing.T) {
 	}
 }
 
+func TestVPSRegionConversion(t *testing.T) {
+	cases := []struct{ api, terraform string }{
+		{"eu-west-gra", "EU-WEST-GRA"},
+		{"ca-east-bhs", "CA-EAST-BHS"},
+		{"eu-south-lz-mil", "EU-SOUTH-LZ-MIL"},
+	}
+	for _, c := range cases {
+		if got := vpsRegionFromAPI(c.api); got != c.terraform {
+			t.Errorf("vpsRegionFromAPI(%q) = %q, want %q", c.api, got, c.terraform)
+		}
+		if got := vpsRegionToAPI(c.terraform); got != c.api {
+			t.Errorf("vpsRegionToAPI(%q) = %q, want %q", c.terraform, got, c.api)
+		}
+	}
+}
+
 func TestVPSRegionFromDatacenterCodeAmbiguous(t *testing.T) {
 	// Two non-SNC regions share the city code and none is STANDARD: no guess.
 	locations := []vpsLocation{

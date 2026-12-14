@@ -34,7 +34,7 @@ const (
 	vpsDescDisplayName         = "Name you gave to the VPS"
 	vpsDescPowerState          = "Power state you requested: ACTIVE, RESCUE or SHUTOFF. Until the VPS API v2 is available, it is read from the current power state, and is null while the VPS is in a transitional state (installing, rebooting...)"
 	vpsDescLocation            = "Location of the VPS"
-	vpsDescRegion              = "OVHcloud region code, such as eu-west-gra. Null when the datacenter of the VPS matches no known region"
+	vpsDescRegion              = "OVHcloud region code in upper case, such as EU-WEST-GRA. Null when the datacenter of the VPS matches no known region"
 	vpsDescInstallation        = "Installation you requested"
 	vpsDescInstallationFrom    = "Source you requested to install the VPS from. Until the VPS API v2 is available, its fields are null, because the API keeps no request: current_state.installation.from holds the image installed on the VPS"
 	vpsDescImageId             = "Fixed image build"

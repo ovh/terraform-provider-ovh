@@ -28,7 +28,7 @@ Data sources keep nothing in the state between two runs: once the configuration 
 | `vcore` | `current_state.model.vcpus` |
 | `memory` | `current_state.model.ram`, in MB as before |
 | `ips` | `current_state.ip_addresses[*].ip`, with the IP version in `current_state.ip_addresses[*].version` |
-| `datacenter.name`, `datacenter.longname` | `current_state.location.region`, an OVHcloud region code such as `eu-west-gra` |
+| `datacenter.name`, `datacenter.longname` | `current_state.location.region`, an OVHcloud region code in upper case, such as `EU-WEST-GRA` |
 | `zone` | `current_state.location.region` |
 | `netbootmode` | Removed. A VPS in rescue mode reads `current_state.power_state = "RESCUE"` |
 | `model.name`, `model.offer`, `model.version` | Removed. `current_state.model` now holds the hardware of the VPS: `vcpus`, `ram` and `disk` |
