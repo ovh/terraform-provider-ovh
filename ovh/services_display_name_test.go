@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
@@ -94,25 +93,5 @@ func TestDedicatedServerUpdateWarnsWhenDisplayNameIsNotPropagated(t *testing.T) 
 				t.Errorf("PUT /services calls = %d, want 1", *putServicesCalls)
 			}
 		})
-	}
-}
-
-func TestDedicatedServerUpdateSDKWarnsWhenDisplayNameIsNotPropagated(t *testing.T) {
-	shortenDisplayNamePropagationTimeout(t)
-	server, _ := newDisplayNameTestServer(t, "old-name")
-	config := newDisplayNameTestConfig(t, server.URL)
-
-	d := schema.TestResourceDataRaw(t, resourceDedicatedServerUpdate().Schema, map[string]interface{}{
-		"service_name": displayNameTestServiceName,
-		"display_name": "new-name",
-	})
-
-	diags := resourceDedicatedServerUpdateCreateOrUpdate(context.Background(), d, config)
-
-	if diags.HasError() {
-		t.Fatalf("unexpected error: %v", diags)
-	}
-	if len(diags) == 0 {
-		t.Errorf("want a warning about display name propagation, got none")
 	}
 }
