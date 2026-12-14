@@ -10,7 +10,7 @@ This guide maps each attribute of the previous version to its replacement.
 
 ## What changes
 
-- The settings you requested for the VPS are at the root: `display_name`, `power_state`, `location`, `installation` and `options`.
+- The settings you requested for the VPS are at the root: `display_name`, `power_state`, `region`, `installation` and `options`.
 - What the VPS currently runs is in `current_state`: name, power state, image, region, hardware model, IP addresses and options.
 - The VPS is identified by `id`, its service name, such as `vps-1a2b3c4d.vps.ovh.net`.
 - Reading a VPS that does not exist or whose service is expired fails. The previous version returned an empty `id` instead.
@@ -29,7 +29,7 @@ Data sources keep nothing in the state between two runs: once the configuration 
 | `memory` | `current_state.model.ram`, in MB as before |
 | `ips` | `current_state.ip_addresses[*].ip`, with the IP version in `current_state.ip_addresses[*].version` |
 | `datacenter.name`, `datacenter.longname` | `current_state.location.region`, an OVHcloud region code such as `eu-west-gra` |
-| `zone` | `current_state.location.region` |
+| `zone` | `region`, an OVHcloud region code such as `eu-west-gra`, also read in `current_state.location.region` |
 | `netbootmode` | Removed. A VPS in rescue mode reads `current_state.power_state = "RESCUE"` |
 | `model.name`, `model.offer`, `model.version` | Removed. `current_state.model` now holds the hardware of the VPS: `vcpus`, `ram` and `disk` |
 | `urn` | `iam.urn` |
@@ -48,7 +48,7 @@ The values of `state` map to `current_state.power_state` as follows:
 | `rescued` | `RESCUE` | `RESCUE` |
 | `installing`, `rebooting`, `stopping`, `upgrading`, `maintenance` | `UNKNOWN` | null |
 
-Reading the region calls `GET /v2/location`, which the previous version did not call. When your credentials are not allowed to call it, for instance a consumer key whose access rules only allow `GET /vps/*`, `location.region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
+Reading the region calls `GET /v2/location`, which the previous version did not call. When your credentials are not allowed to call it, for instance a consumer key whose access rules only allow `GET /vps/*`, `region` and `current_state.location.region` are null and the read emits a warning that gives the reason. To allow it, add the access rule `GET /location` to your consumer key: access rules do not include the API version.
 
 The data source reads the VPS through several routes under `/vps/{serviceName}`, some of which the previous version did not call: your consumer key needs the access rule `GET /vps/*`.
 
@@ -126,7 +126,7 @@ The state of an `ovh_vps` resource is migrated automatically by the first `terra
 |---|---|
 | `service_name`, `id`, `name` | `id`. The import identifier is unchanged: the service name |
 | `plan[0].plan_code` | `plan_code` |
-| `plan[0].configuration` `vps_datacenter` (or `zone`, `zone_type`) | `location.region`, an OVHcloud region code such as `eu-west-gra` |
+| `plan[0].configuration` `vps_datacenter` (or `zone`, `zone_type`) | `region`, an OVHcloud region code such as `eu-west-gra` |
 | `plan[0].configuration` `vps_os` | `installation.from.image_name` |
 | `image_id` | `installation.from.image_id` |
 | `plan[0].duration`, `plan[0].pricing_mode` | `order.duration`, `order.pricing_mode` |
@@ -143,7 +143,7 @@ The state of an `ovh_vps` resource is migrated automatically by the first `terra
 | `vcore`, `model.vcore` | `current_state.model.vcpus` |
 | `memory_limit`, `model.memory` | `current_state.model.ram` |
 | `model.disk` | `current_state.model.disk` |
-| `zone` | `current_state.location.region` |
+| `zone` | `region`, and `current_state.location.region` for the region the VPS runs in |
 | `model.name`, `model.offer`, `model.version`, `model.available_options`, `model.datacenter`, `model.maximum_additionnal_ip` | Removed. `plan_code` holds the plan of the VPS |
 | `iam` | `iam`, unchanged: `iam.urn` is still the URN of the VPS |
 | `cluster`, `keymap`, `sla_monitoring`, `monitoring_ip_blocks`, `offer_type` | Removed |
@@ -183,11 +183,8 @@ After:
 ```terraform
 resource "ovh_vps" "web" {
   plan_code    = "vps-2025-model1"
+  region       = "eu-west-gra"
   display_name = "web"
-
-  location = {
-    region = "eu-west-gra"
-  }
 
   installation = {
     from = {
@@ -203,10 +200,10 @@ resource "ovh_vps" "web" {
 
 Check the first `terraform plan` after the migration, and after an import:
 
-- When `plan_code` or `location.region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates the VPS and orders a new one. For a VPS the previous version ordered, the state keeps the plan of its order, even when the VPS changed plan since: copy `plan_code` from `terraform state show`, not from the current plan of the VPS. Set `location.region` to the value of the state too.
+- When `plan_code` or `region` in your configuration differ from the ones of the VPS, Terraform plans to replace it, which terminates the VPS and orders a new one. For a VPS the previous version ordered, the state keeps the plan of its order, even when the VPS changed plan since: copy `plan_code` from `terraform state show`, not from the current plan of the VPS. Set `region` to the value of the state too.
 - Any other difference, such as `display_name`, `power_state`, `options.auto_backup.cron`, `installation.from` or `installation.ssh_key`, is shown as an update in place, and `terraform apply` applies the change.
 - A difference of `installation.from`, `installation.ssh_key` or `installation.post_installation_script` reinstalls the VPS, which erases its disk: `terraform plan` warns `This apply reinstalls VPS …, which erases its disk`. `installation.from.image_name` is the image the VPS runs: to keep the VPS as it is, set it to the value of the state. Remove `installation.ssh_key` to keep the current key, set it to `""` to reinstall without a key; removing `installation.post_installation_script` does not reinstall the VPS.
-- Changes of `timeouts`, `order` and `installation.send_password_by_email` are only recorded in the state: a change of `order.options`, `order.duration` or `order.pricing_mode` that your configuration sets comes with the warning `The order settings are not applied`. So are `installation.ssh_key` and `installation.post_installation_script` when the state has none, since they are never read back, and `plan_code`, `location.region`, `power_state` and `installation.from` when they could not be read from the VPS.
+- Changes of `timeouts`, `order` and `installation.send_password_by_email` are only recorded in the state: a change of `order.options`, `order.duration` or `order.pricing_mode` that your configuration sets comes with the warning `The order settings are not applied`. So are `installation.ssh_key` and `installation.post_installation_script` when the state has none, since they are never read back, and `plan_code`, `region`, `power_state` and `installation.from` when they could not be read from the VPS.
 
 A plan with no change means the configuration matches the VPS.
 

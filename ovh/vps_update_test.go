@@ -288,7 +288,7 @@ func vpsTestUpdateConfig(t *testing.T, overrides map[string]attr.Value) tfsdk.Pl
 	t.Helper()
 	values := map[string]attr.Value{
 		"plan_code":                    tfStr("vps-2025-model1"),
-		"location.region":              tfStr("eu-west-sbg"),
+		"region":                       tfStr("eu-west-sbg"),
 		"display_name":                 tfStr("web-01"),
 		"installation.from.image_name": tfStr("Debian 12"),
 		"installation.ssh_key":         tfStr("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOld old"),
@@ -1146,7 +1146,7 @@ func TestVPSResourcePlanSshKeyAndScript(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			values := map[string]attr.Value{
 				"plan_code":                    tfStr("vps-2025-model1"),
-				"location.region":              tfStr("eu-west-sbg"),
+				"region":                       tfStr("eu-west-sbg"),
 				"display_name":                 tfStr("web-01"),
 				"installation.from.image_name": tfStr("Debian 12"),
 			}

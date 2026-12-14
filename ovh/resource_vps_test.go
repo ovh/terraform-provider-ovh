@@ -58,9 +58,7 @@ func vpsTestFullState(t *testing.T, overrides map[string]attr.Value) tfsdk.State
 		"plan_code":    tfStr("vps-2025-model1"),
 		"display_name": tfStr("old-name"),
 		"power_state":  tfStr("ACTIVE"),
-		"location": types.ObjectValueMust(vpsLocationAttrTypes(), map[string]attr.Value{
-			"region": tfStr("eu-west-sbg"),
-		}),
+		"region":       tfStr("eu-west-sbg"),
 		"installation": types.ObjectValueMust(vpsResourceInstallationAttrTypes(), map[string]attr.Value{
 			"from": types.ObjectValueMust(vpsInstallationFromAttrTypes(), map[string]attr.Value{
 				"image_id":   tfStr("11111111-2222-4333-8444-555555555555"),
@@ -214,7 +212,7 @@ func TestVPSResourceReadImport(t *testing.T) {
 	vpsTestCheckValues(t, imported.State.Raw, map[string]string{
 		"id":            vpsTestId,
 		"plan_code":     "<null>",
-		"location":      "<null>",
+		"region":        "<null>",
 		"installation":  "<null>",
 		"order":         "<null>",
 		"current_state": "<null>",
@@ -227,7 +225,7 @@ func TestVPSResourceReadImport(t *testing.T) {
 	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
 		"id":                                    vpsTestId,
 		"plan_code":                             "vps-2025-model3",
-		"location.region":                       "eu-west-gra",
+		"region":                                "eu-west-gra",
 		"display_name":                          "web-01",
 		"power_state":                           "ACTIVE",
 		"installation.from.image_id":            "3c1e5a4e-8d55-4f39-9b5c-9d9c3a1b2c3d",
@@ -256,6 +254,55 @@ func TestVPSResourceReadImport(t *testing.T) {
 	}
 }
 
+// An imported VPS, then read, plans no change with a configuration that sets
+// region at the root.
+func TestVPSResourceImportPlansNoChange(t *testing.T) {
+	ctx := context.Background()
+	api := newVPSTestAPI()
+	vpsTestAddService(api)
+	r := &vpsResource{config: api.config(t)}
+	s := vpsTestSchema()
+	imported := &resource.ImportStateResponse{
+		State: tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)},
+	}
+	r.ImportState(ctx, resource.ImportStateRequest{ID: vpsTestId}, imported)
+	if imported.Diagnostics.HasError() {
+		t.Fatalf("unexpected import error: %v", imported.Diagnostics)
+	}
+	read := vpsTestRead(t, api, imported.State)
+	if read.Diagnostics.HasError() {
+		t.Fatalf("unexpected read error: %v", read.Diagnostics)
+	}
+
+	plan := vpsTestPlan(t, map[string]attr.Value{
+		"plan_code":                    tfStr("vps-2025-model3"),
+		"region":                       tfStr("eu-west-gra"),
+		"display_name":                 tfStr("web-01"),
+		"installation.from.image_name": tfStr("Debian 12"),
+		"order.duration":               tfStr("P12M"),
+		"order.pricing_mode":           tfStr("upfront12"),
+	})
+	config := tfsdk.Config{Schema: plan.Schema, Raw: plan.Raw}
+	resp := vpsTestPlanThroughServer(t, read.State, config)
+	for _, d := range resp.Diagnostics {
+		t.Errorf("plan: %s: %s: %s", d.Severity, d.Summary, d.Detail)
+	}
+	if len(resp.RequiresReplace) > 0 {
+		t.Errorf("plan replaces the VPS for %v", resp.RequiresReplace)
+	}
+	planned, err := resp.PlannedState.Unmarshal(read.State.Raw.Type())
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffs, err := planned.Diff(read.State.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diffs {
+		t.Errorf("plan changes %s: %v → %v", d.Path, d.Value1, d.Value2)
+	}
+}
+
 func TestVPSResourceReadKeepsConfigured(t *testing.T) {
 	api := newVPSTestAPI()
 	resp := vpsTestRead(t, api, vpsTestFullState(t, nil))
@@ -263,9 +310,9 @@ func TestVPSResourceReadKeepsConfigured(t *testing.T) {
 		t.Fatalf("unexpected read error: %v", resp.Diagnostics)
 	}
 	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
-		"id":              vpsTestId,
-		"plan_code":       "vps-2025-model1",
-		"location.region": "eu-west-sbg",
+		"id":        vpsTestId,
+		"plan_code": "vps-2025-model1",
+		"region":    "eu-west-sbg",
 		// Always read from API v1.
 		"display_name":        "web-01",
 		"power_state":         "ACTIVE",
@@ -506,7 +553,7 @@ func vpsTestCreateConfig(t *testing.T, overrides map[string]attr.Value) tfsdk.Co
 	t.Helper()
 	values := map[string]attr.Value{
 		"plan_code":                    tfStr("vps-2025-model1"),
-		"location.region":              tfStr("eu-west-gra"),
+		"region":                       tfStr("eu-west-gra"),
 		"installation.from.image_name": tfStr("Debian 12"),
 		"order":                        vpsTestOrderConfig(vpsTestOptionsSet(vpsTestMandatoryOptions...)),
 	}
@@ -537,7 +584,7 @@ func vpsTestCreatePlan(t *testing.T, overrides map[string]attr.Value) tfsdk.Plan
 		"plan_code":                           tfStr("vps-2025-model1"),
 		"display_name":                        unknown,
 		"power_state":                         tfStr("ACTIVE"),
-		"location.region":                     tfStr("eu-west-gra"),
+		"region":                              tfStr("eu-west-gra"),
 		"installation.from.image_name":        tfStr("Debian 12"),
 		"installation.from.image_id":          unknown,
 		"installation.send_password_by_email": types.BoolValue(true),
@@ -611,7 +658,7 @@ func TestVPSResourceCreate(t *testing.T) {
 	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
 		"id":                                  vpsTestId,
 		"plan_code":                           "vps-2025-model1",
-		"location.region":                     "eu-west-gra",
+		"region":                              "eu-west-gra",
 		"display_name":                        vpsTestId,
 		"power_state":                         "ACTIVE",
 		"installation.from.image_name":        "Debian 12",
@@ -675,7 +722,7 @@ func TestVPSResourceCreateOrderSettings(t *testing.T) {
 
 func TestVPSResourceCreateRegionNotInCatalog(t *testing.T) {
 	api, _ := vpsTestOrderAPI(t)
-	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{"location.region": tfStr("eu-west-xyz")}))
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{"region": tfStr("eu-west-xyz")}))
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("expected an error for a region the plan cannot be ordered in")
 	}
@@ -1366,9 +1413,7 @@ const testAccVPSResourceConfig = `
 resource "ovh_vps" "vps" {
   plan_code = %q
 
-  location = {
-    region = %q
-  }
+  region = %q
 
   installation = {
     from = {
@@ -1414,9 +1459,7 @@ resource "ovh_vps" "vps" {
   display_name = %q
   power_state  = %q
 
-  location = {
-    region = %q
-  }
+  region = %q
 
   installation = {
     from = {
@@ -1578,7 +1621,7 @@ func TestAccVPSResource_import(t *testing.T) {
 					if attributes["id"] != vps {
 						return fmt.Errorf("id = %q, want %q", attributes["id"], vps)
 					}
-					for _, name := range []string{"plan_code", "order.duration", "order.pricing_mode", "location.region", "installation.from.image_name", "current_state.power_state"} {
+					for _, name := range []string{"plan_code", "order.duration", "order.pricing_mode", "region", "installation.from.image_name", "current_state.power_state"} {
 						if attributes[name] == "" {
 							return fmt.Errorf("%s is not set after the import", name)
 						}
@@ -1977,7 +2020,7 @@ func TestVPSResourceModifyPlanChecksCatalog(t *testing.T) {
 		value     attr.Value
 	}{
 		{"plan_code", tfStr("vps-2025-model9")},
-		{"location.region", tfStr("eu-west-xyz")},
+		{"region", tfStr("eu-west-xyz")},
 		{"installation.from.image_name", tfStr("Debian 11")},
 		{"order.options", types.SetValueMust(types.StringType, []attr.Value{
 			types.StringValue("option-snapshot-2025-model1"),

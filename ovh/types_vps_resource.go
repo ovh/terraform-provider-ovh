@@ -23,14 +23,14 @@ import (
 // VPSResourceModel is the model of the ovh_vps resource: the root of the
 // ovh_vps data source (VPSDataModel), with the installation settings of the
 // API v2 contract (vps.server.UpdateInstallation), plus the order parameters
-// the contract does not hold (plan_code, location.region, order) and timeouts.
+// the contract does not hold (plan_code, region, order) and timeouts.
 type VPSResourceModel struct {
 	Id           ovhtypes.TfStringValue `tfsdk:"id"`
 	Iam          types.Object           `tfsdk:"iam"`
 	PlanCode     ovhtypes.TfStringValue `tfsdk:"plan_code"`
 	DisplayName  ovhtypes.TfStringValue `tfsdk:"display_name"`
 	PowerState   ovhtypes.TfStringValue `tfsdk:"power_state"`
-	Location     types.Object           `tfsdk:"location"`
+	Region       ovhtypes.TfStringValue `tfsdk:"region"`
 	Installation types.Object           `tfsdk:"installation"`
 	Options      types.Object           `tfsdk:"options"`
 	Order        types.Object           `tfsdk:"order"`
@@ -97,8 +97,6 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 	region := str(vpsDescResourceRegion)
 	region.Required = true
 	region.PlanModifiers = []planmodifier.String{vpsRequiresReplaceIfPriorKnown()}
-	location := object(vpsDescLocation, map[string]schema.Attribute{"region": region})
-	location.Required = true
 
 	displayName := str(vpsDescDisplayName)
 	displayName.Optional = true
@@ -206,7 +204,7 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 		"id":            id,
 		"iam":           iam,
 		"plan_code":     planCode,
-		"location":      location,
+		"region":        region,
 		"display_name":  displayName,
 		"power_state":   powerState,
 		"installation":  installation,
@@ -259,7 +257,7 @@ func vpsResourceAttrTypes() map[string]attr.Type {
 		"plan_code":     ovhtypes.TfStringType{},
 		"display_name":  ovhtypes.TfStringType{},
 		"power_state":   ovhtypes.TfStringType{},
-		"location":      types.ObjectType{AttrTypes: vpsLocationAttrTypes()},
+		"region":        ovhtypes.TfStringType{},
 		"installation":  types.ObjectType{AttrTypes: vpsResourceInstallationAttrTypes()},
 		"options":       types.ObjectType{AttrTypes: vpsOptionsAttrTypes()},
 		"order":         types.ObjectType{AttrTypes: vpsOrderAttrTypes()},

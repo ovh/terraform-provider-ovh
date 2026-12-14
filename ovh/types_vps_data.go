@@ -10,14 +10,14 @@ import (
 
 // VPSDataModel is a VPS as the ovh_vps data source and the elements of the
 // ovh_vpss data source expose it: the target specification of the API v2
-// contract (vps.server.ReadTargetSpec) flat at the root, plus location.region
+// contract (vps.server.ReadTargetSpec) flat at the root, plus the region
 // and the IAM metadata, and the current state nested in current_state.
 type VPSDataModel struct {
 	Id           ovhtypes.TfStringValue `tfsdk:"id"`
 	Iam          types.Object           `tfsdk:"iam"`
 	DisplayName  ovhtypes.TfStringValue `tfsdk:"display_name"`
 	PowerState   ovhtypes.TfStringValue `tfsdk:"power_state"`
-	Location     types.Object           `tfsdk:"location"`
+	Region       ovhtypes.TfStringValue `tfsdk:"region"`
 	Installation types.Object           `tfsdk:"installation"`
 	Options      types.Object           `tfsdk:"options"`
 	CurrentState types.Object           `tfsdk:"current_state"`
@@ -92,9 +92,7 @@ func vpsDataSourceAttributes(idRequired bool) map[string]schema.Attribute {
 		}},
 		"display_name": vpsStringAttribute(vpsDescDisplayName),
 		"power_state":  vpsStringAttribute(vpsDescPowerState),
-		"location": schema.SingleNestedAttribute{Computed: true, Description: vpsDescLocation, MarkdownDescription: vpsDescLocation, Attributes: map[string]schema.Attribute{
-			"region": vpsStringAttribute(vpsDescRegion),
-		}},
+		"region":       vpsStringAttribute(vpsDescRegion),
 		"installation": schema.SingleNestedAttribute{Computed: true, Description: vpsDescInstallation, MarkdownDescription: vpsDescInstallation, Attributes: map[string]schema.Attribute{
 			"from": schema.SingleNestedAttribute{Computed: true, Description: vpsDescInstallationFrom, MarkdownDescription: vpsDescInstallationFrom, Attributes: map[string]schema.Attribute{
 				"image_id":   vpsStringAttribute(vpsDescImageId),
@@ -169,7 +167,7 @@ func vpsDataAttrTypes() map[string]attr.Type {
 		"iam":           types.ObjectType{AttrTypes: vpsIamAttrTypes()},
 		"display_name":  ovhtypes.TfStringType{},
 		"power_state":   ovhtypes.TfStringType{},
-		"location":      types.ObjectType{AttrTypes: vpsLocationAttrTypes()},
+		"region":        ovhtypes.TfStringType{},
 		"installation":  types.ObjectType{AttrTypes: vpsInstallationAttrTypes()},
 		"options":       types.ObjectType{AttrTypes: vpsOptionsAttrTypes()},
 		"current_state": types.ObjectType{AttrTypes: vpsCurrentStateAttrTypes()},
@@ -285,15 +283,15 @@ func (m *VPSDataModel) MergeWith(srv *VPSAPIServer) {
 		})
 	}
 
-	// The location is no part of the target specification: it is set at the
+	// The region is no part of the target specification: it is set at the
 	// order and read from the current state.
 	if srv.CurrentState == nil {
-		m.Location = types.ObjectNull(vpsLocationAttrTypes())
+		m.Region = vpsTfStringPtr(nil)
 		m.CurrentState = types.ObjectNull(vpsCurrentStateAttrTypes())
 		return
 	}
 	cs := srv.CurrentState
-	m.Location = vpsLocationObject(cs.Location)
+	m.Region = vpsTfStringPtr(cs.Location.Region)
 
 	ipAddresses := make([]attr.Value, 0, len(cs.IpAddresses))
 	for _, ip := range cs.IpAddresses {
@@ -343,7 +341,7 @@ func newVPSsDataModel(servers []VPSAPIServer) VPSsDataModel {
 			"iam":           m.Iam,
 			"display_name":  m.DisplayName,
 			"power_state":   m.PowerState,
-			"location":      m.Location,
+			"region":        m.Region,
 			"installation":  m.Installation,
 			"options":       m.Options,
 			"current_state": m.CurrentState,
