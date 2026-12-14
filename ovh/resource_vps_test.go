@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,10 +79,12 @@ func vpsTestFullState(t *testing.T, overrides map[string]attr.Value) tfsdk.State
 			"duration":     tfStr("P1M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Value(42),
+			"options":      types.SetNull(types.StringType),
 		}),
 		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
 			"create": tfStr("2h"),
 			"delete": vpsTfStringPtr(nil),
+			"update": vpsTfStringPtr(nil),
 		}),
 	}
 	for name, value := range overrides {
@@ -417,6 +420,7 @@ type vpsTestCart struct {
 	mu             sync.Mutex
 	item           map[string]any
 	configurations []map[string]any
+	options        []map[string]any
 }
 
 // vpsTestOrderAPI is newVPSTestAPI with the routes of an order of
@@ -453,6 +457,12 @@ func vpsTestOrderAPI(t *testing.T) (*vpsTestAPI, *vpsTestCart) {
 		cart.configurations = append(cart.configurations, decode(body))
 		return map[string]any{"id": len(cart.configurations)}
 	})
+	api.handle("POST "+cartBase+"/vps/options", func(body []byte) any {
+		cart.mu.Lock()
+		defer cart.mu.Unlock()
+		cart.options = append(cart.options, decode(body))
+		return map[string]any{"cartId": vpsTestCartId, "itemId": vpsTestItemId + len(cart.options)}
+	})
 	api.set("/1.0/me/payment/method", []int64{1})
 	api.handle("POST "+cartBase+"/checkout", func([]byte) any {
 		return map[string]any{"orderId": vpsTestOrderId, "prices": map[string]any{"withoutTax": map[string]any{"value": 5.99}}}
@@ -470,18 +480,50 @@ func vpsTestPaidOrders(api *vpsTestAPI) int {
 	return api.count(fmt.Sprintf("POST /1.0/me/order/%d/pay", vpsTestOrderId))
 }
 
-// vpsTestCreateConfig is the configuration of a VPS to create, with overrides
-// (dotted paths).
+// vpsTestOptionsSet is order.options with these plan codes.
+func vpsTestOptionsSet(options ...string) types.Set {
+	elements := make([]attr.Value, 0, len(options))
+	for _, option := range options {
+		elements = append(elements, types.StringValue(option))
+	}
+	return types.SetValueMust(types.StringType, elements)
+}
+
+// vpsTestOrderConfig is the order of a configuration with these options, its
+// terms left out.
+func vpsTestOrderConfig(options types.Set) types.Object {
+	return types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
+		"duration":     vpsTfStringPtr(nil),
+		"pricing_mode": vpsTfStringPtr(nil),
+		"order_id":     types.Int64Null(),
+		"options":      options,
+	})
+}
+
+// vpsTestCreateConfig is the configuration of a VPS to create, ordered with
+// vpsTestMandatoryOptions, with overrides (dotted paths).
 func vpsTestCreateConfig(t *testing.T, overrides map[string]attr.Value) tfsdk.Config {
 	t.Helper()
 	values := map[string]attr.Value{
 		"plan_code":                    tfStr("vps-2025-model1"),
 		"location.region":              tfStr("eu-west-gra"),
 		"installation.from.image_name": tfStr("Debian 12"),
+		"order":                        vpsTestOrderConfig(vpsTestOptionsSet(vpsTestMandatoryOptions...)),
 	}
 	maps.Copy(values, overrides)
 	plan := vpsTestPlan(t, values)
 	return tfsdk.Config{Schema: plan.Schema, Raw: plan.Raw}
+}
+
+// vpsTestOrderPlan is the order of a plan to create, with these options: its
+// terms defaulted, its id unknown.
+func vpsTestOrderPlan(options types.Set) types.Object {
+	return types.ObjectValueMust(vpsOrderAttrTypes(), map[string]attr.Value{
+		"duration":     tfStr(vpsDefaultDuration),
+		"pricing_mode": tfStr(vpsDefaultPricingMode),
+		"order_id":     types.Int64Unknown(),
+		"options":      options,
+	})
 }
 
 // vpsTestCreatePlan is the plan of vpsTestCreateConfig as the framework makes
@@ -500,7 +542,7 @@ func vpsTestCreatePlan(t *testing.T, overrides map[string]attr.Value) tfsdk.Plan
 		"installation.from.image_id":          unknown,
 		"installation.send_password_by_email": types.BoolValue(true),
 		"options":                             types.ObjectUnknown(vpsOptionsAttrTypes()),
-		"order":                               types.ObjectUnknown(vpsOrderAttrTypes()),
+		"order":                               vpsTestOrderPlan(vpsTestOptionsSet(vpsTestMandatoryOptions...)),
 		"current_state":                       types.ObjectUnknown(vpsCurrentStateAttrTypes()),
 	}
 	maps.Copy(values, overrides)
@@ -512,6 +554,7 @@ func vpsTestCreate(t *testing.T, api *vpsTestAPI, plan tfsdk.Plan) *resource.Cre
 	t.Helper()
 	r := &vpsResource{config: api.config(t)}
 	resp := &resource.CreateResponse{State: tfsdk.State{Schema: plan.Schema, Raw: tftypes.NewValue(plan.Raw.Type(), nil)}}
+	// As the framework does.
 	vpsTestNewPrivate(t, &resp.Private)
 	r.Create(context.Background(), resource.CreateRequest{Plan: plan}, resp)
 	return resp
@@ -596,6 +639,7 @@ func TestVPSResourceCreateOrderSettings(t *testing.T) {
 			"duration":     tfStr("P12M"),
 			"pricing_mode": tfStr("upfront12"),
 			"order_id":     types.Int64Unknown(),
+			"options":      vpsTestOptionsSet("option-auto-backup-2025-7-model1", "option-snapshot-2025-model1", "option-storage-local-2025-model1"),
 		}),
 	})
 	resp := vpsTestCreate(t, api, plan)
@@ -607,6 +651,20 @@ func TestVPSResourceCreateOrderSettings(t *testing.T) {
 	}
 	if got, want := cart.item["pricingMode"], "upfront12"; got != want {
 		t.Errorf("cart item pricingMode = %v, want %v", got, want)
+	}
+	// Each option once, with the terms of the VPS, attached to its item.
+	if len(cart.options) != 3 {
+		t.Fatalf("cart options = %v, want 3", cart.options)
+	}
+	for i, want := range []string{"option-auto-backup-2025-7-model1", "option-snapshot-2025-model1", "option-storage-local-2025-model1"} {
+		option := cart.options[i]
+		if option["planCode"] != want || option["quantity"] != float64(1) || option["duration"] != "P12M" ||
+			option["pricingMode"] != "upfront12" || option["itemId"] != float64(vpsTestItemId) {
+			t.Errorf("cart option %d = %v, want %s once, P12M, upfront12, item %d", i, option, want, vpsTestItemId)
+		}
+	}
+	if got := vpsTestValue(t, resp.State.Raw, "order.options"); got != "<object>" {
+		t.Errorf("order.options = %s, want the list", got)
 	}
 	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
 		"order.duration":     "P12M",
@@ -659,6 +717,7 @@ func TestVPSResourceCreateDeliveryTimeout(t *testing.T) {
 		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
 			"create": tfStr("100ms"),
 			"delete": vpsTfStringPtr(nil),
+			"update": vpsTfStringPtr(nil),
 		}),
 	})
 	resp := vpsTestCreate(t, api, plan)
@@ -711,6 +770,7 @@ func vpsTestOrderedState(t *testing.T) tfsdk.State {
 			"duration":     tfStr("P1M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Value(vpsTestOrderId),
+			"options":      types.SetNull(types.StringType),
 		}),
 	})
 }
@@ -786,77 +846,27 @@ func TestVPSResourceReadDeliveredOrderNotReadableYet(t *testing.T) {
 	})
 }
 
-func TestVPSResourceModifyPlanRefusesPostOrderSettings(t *testing.T) {
-	cases := []struct {
-		attribute string
-		value     attr.Value
-		refused   bool
-	}{
-		{"installation.from.image_id", tfStr("11111111-2222-4333-8444-555555555555"), true},
-		{"installation.ssh_key", tfStr("ssh-ed25519 AAAA"), true},
-		{"installation.post_installation_script", tfStr("#!/bin/sh"), true},
-		{"installation.send_password_by_email", types.BoolValue(false), true},
-		{"installation.send_password_by_email", types.BoolValue(true), false},
-		{"power_state", tfStr("SHUTOFF"), true},
-		{"power_state", tfStr("ACTIVE"), false},
-		{"display_name", tfStr("web-01"), true},
-		{"options.auto_backup", types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": tfStr("0 3 * * *")}), true},
-		{"options.auto_backup", types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}), true},
-		{"order.duration", tfStr("P12M"), false},
-	}
-	ctx := context.Background()
-	api, _ := vpsTestOrderAPI(t)
-	r := &vpsResource{config: api.config(t)}
-	for _, c := range cases {
-		t.Run(fmt.Sprintf("%s=%v", c.attribute, c.value), func(t *testing.T) {
-			config := vpsTestCreateConfig(t, map[string]attr.Value{c.attribute: c.value})
-			plan := tfsdk.Plan{Schema: config.Schema, Raw: config.Raw}
-			null := tftypes.NewValue(config.Raw.Type(), nil)
-
-			// Creation.
-			resp := &resource.ModifyPlanResponse{Plan: plan}
-			r.ModifyPlan(ctx, resource.ModifyPlanRequest{
-				Config: config,
-				Plan:   plan,
-				State:  tfsdk.State{Schema: config.Schema, Raw: null},
-			}, resp)
-			if got := resp.Diagnostics.HasError(); got != c.refused {
-				t.Fatalf("refused = %t, want %t: %v", got, c.refused, resp.Diagnostics)
-			}
-			if c.refused {
-				d := resp.Diagnostics.Errors()[0]
-				// Setting it after the creation is refused too, or only
-				// recorded: the detail does not tell to set it then.
-				if !strings.HasPrefix(d.Detail(), "Setting "+c.attribute) || !strings.HasSuffix(d.Detail(), " when creating a VPS is not supported yet") {
-					t.Errorf("detail %q, want \"Setting %s… when creating a VPS is not supported yet\"", d.Detail(), c.attribute)
-				}
-				if strings.Contains(d.Detail(), "PCINT") {
-					t.Errorf("detail %q names a ticket", d.Detail())
-				}
-			}
-
-			// The VPS exists: nothing to refuse here.
-			state := vpsTestFullState(t, nil)
-			resp = &resource.ModifyPlanResponse{Plan: plan}
-			r.ModifyPlan(ctx, resource.ModifyPlanRequest{Config: config, Plan: plan, State: state}, resp)
-			if resp.Diagnostics.HasError() {
-				t.Errorf("unexpected error when the VPS exists: %v", resp.Diagnostics)
-			}
-		})
-	}
-}
-
 // vpsTestUpdate runs the Update of the resource from the state to the plan,
-// the configuration being the plan.
+// the configuration being the plan, without private state.
 func vpsTestUpdate(t *testing.T, api *vpsTestAPI, state tfsdk.State, plan tfsdk.State) *resource.UpdateResponse {
 	t.Helper()
+	return vpsTestUpdatePending(t, api, state, plan)
+}
+
+// vpsTestUpdatePending is vpsTestUpdate, with keys in the private state, such
+// as installation_pending.
+func vpsTestUpdatePending(t *testing.T, api *vpsTestAPI, state tfsdk.State, plan tfsdk.State, keys ...string) *resource.UpdateResponse {
+	t.Helper()
 	r := &vpsResource{config: api.config(t)}
-	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: state.Schema, Raw: state.Raw.Copy()}}
-	r.Update(context.Background(), resource.UpdateRequest{
+	req := resource.UpdateRequest{
 		Plan:   tfsdk.Plan{Schema: plan.Schema, Raw: plan.Raw},
 		Config: tfsdk.Config{Schema: plan.Schema, Raw: plan.Raw},
 		State:  state,
-	}, resp)
+	}
+	vpsTestNewPrivate(t, &req.Private, keys...)
+	// As the framework does.
+	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: state.Schema, Raw: state.Raw.Copy()}, Private: req.Private}
+	r.Update(context.Background(), req, resp)
 	return resp
 }
 
@@ -874,6 +884,7 @@ func TestVPSResourceUpdateTimeouts(t *testing.T) {
 		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
 			"create": tfStr("3h"),
 			"delete": vpsTfStringPtr(nil),
+			"update": vpsTfStringPtr(nil),
 		}),
 	})
 	resp := vpsTestUpdate(t, api, state, plan)
@@ -921,6 +932,7 @@ func TestVPSResourceUpdateKeepsComputedFromState(t *testing.T) {
 			"duration":     tfStr("P12M"),
 			"pricing_mode": tfStr("default"),
 			"order_id":     types.Int64Unknown(),
+			"options":      types.SetNull(types.StringType),
 		}),
 	})
 	resp := vpsTestUpdate(t, api, state, plan)
@@ -931,25 +943,6 @@ func TestVPSResourceUpdateKeepsComputedFromState(t *testing.T) {
 		t.Errorf("the state holds unknown values: %v", resp.State.Raw)
 	}
 	vpsTestCheckValues(t, resp.State.Raw, map[string]string{"order.duration": "P12M", "order.order_id": "42"})
-}
-
-func TestVPSResourceUpdateDisplayName(t *testing.T) {
-	api := newVPSTestAPI()
-	state := vpsTestFullState(t, nil)
-	plan := vpsTestFullState(t, map[string]attr.Value{"display_name": tfStr("web-02")})
-	resp := vpsTestUpdate(t, api, state, plan)
-	if !resp.Diagnostics.HasError() {
-		t.Fatal("expected an error: updating a VPS is not supported yet")
-	}
-	if summary := resp.Diagnostics.Errors()[0].Summary(); summary != "Updating a VPS is not supported yet" {
-		t.Errorf("summary = %q", summary)
-	}
-	if !resp.State.Raw.Equal(state.Raw) {
-		t.Error("the state must stay unchanged")
-	}
-	if got := vpsTestRequests(api); got != 0 {
-		t.Errorf("%d API calls, want 0", got)
-	}
 }
 
 // vpsTestTerminationAPI is newVPSTestAPI with the termination routes of
@@ -1019,23 +1012,303 @@ func TestVPSResourceDeleteNotDelivered(t *testing.T) {
 	}
 }
 
-// A value unknown at plan time, such as a variable from another resource, is
-// refused by Create, before the order.
-func TestVPSResourceCreateRefusesPostOrderSettings(t *testing.T) {
-	cases := map[string]map[string]attr.Value{
-		"installation.ssh_key": {"installation.ssh_key": tfStr("ssh-ed25519 AAAA")},
-		// options = { auto_backup = {} }: the VPS has no automated backup
-		// once delivered.
-		"options.auto_backup": {"options": types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
-			"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}),
-		})},
+// vpsTestCreateSettingsAPI is vpsTestOrderAPI with the action routes, the
+// images Debian 12 and Ubuntu 24.04 available, and the automated backup
+// subscribed and scheduled at 3:00.
+func vpsTestCreateSettingsAPI(t *testing.T) (*vpsTestAPI, *vpsTestCart, *vpsTestActions) {
+	t.Helper()
+	api, cart := vpsTestOrderAPI(t)
+	api.set(vpsTestBase+"/images/available", []string{vpsTestDebianId, vpsTestUbuntuId})
+	api.set(vpsTestBase+"/images/available/"+vpsTestDebianId, map[string]any{"id": vpsTestDebianId, "name": "Debian 12"})
+	api.set(vpsTestBase+"/images/available/"+vpsTestUbuntuId, map[string]any{"id": vpsTestUbuntuId, "name": "Ubuntu 24.04"})
+	api.set(vpsTestBase+"/option", []string{"automatedBackup"})
+	api.set(vpsTestBase+"/automatedBackup", map[string]any{"state": "enabled", "schedule": "03:00:00", "rotation": 7})
+	return api, cart, api.serveActions()
+}
+
+// vpsTestCreateSettings are settings the order of a VPS does not take.
+func vpsTestCreateSettings() map[string]attr.Value {
+	return map[string]attr.Value{
+		"display_name":         tfStr("web-02"),
+		"installation.ssh_key": tfStr(vpsTestSshKey),
+		"options": types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+			"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": tfStr("0 2 * * *")}),
+		}),
+		"power_state": tfStr("SHUTOFF"),
 	}
-	for name, overrides := range cases {
+}
+
+func TestVPSResourceCreateAppliesSettings(t *testing.T) {
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, vpsTestCreateSettings()))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
+	}
+	requests := actions.list()
+	want := []string{"PUT ", "POST /rebuild", "POST /automatedBackup/reschedule", "POST /stop"}
+	if got := vpsTestActionNames(requests); !slices.Equal(got, want) {
+		t.Errorf("got requests %q, want %q", got, want)
+	}
+	vpsTestCheckBody(t, "rebuild", vpsTestActionBody(t, requests, "POST /rebuild"),
+		`{"imageId":"`+vpsTestDebianId+`","publicSshKey":"`+vpsTestSshKey+`","doNotSendPassword":false}`)
+	if !resp.State.Raw.IsFullyKnown() {
+		t.Errorf("the state holds unknown values: %v", resp.State.Raw)
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"id":                           vpsTestId,
+		"display_name":                 "web-02",
+		"installation.ssh_key":         vpsTestSshKey,
+		"installation.from.image_name": "Debian 12",
+		"options.auto_backup.cron":     "0 2 * * *",
+		"power_state":                  "SHUTOFF",
+		"order.order_id":               fmt.Sprint(vpsTestOrderId),
+		"current_state.display_name":   "web-02",
+		"current_state.power_state":    "SHUTOFF",
+	})
+	if vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is still set after the reinstallation")
+	}
+}
+
+func TestVPSResourceCreateSettingsFailKeepsPending(t *testing.T) {
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	api.handle("POST "+vpsTestBase+"/rebuild", func(body []byte) any {
+		actions.add("POST "+vpsTestBase+"/rebuild", body)
+		return api.serveTask(7, "reinstallVm", "error")
+	})
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, vpsTestCreateSettings()))
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error: the reinstallation failed")
+	}
+	for _, d := range resp.Diagnostics.Errors() {
+		if !strings.Contains(d.Detail(), vpsSettingsPendingHint) {
+			t.Errorf("error %q: %q does not end with %q", d.Summary(), d.Detail(), vpsSettingsPendingHint)
+		}
+		if strings.Contains(d.Detail(), "checks the delivery again") {
+			t.Errorf("error %q: %q speaks of the delivery, done", d.Summary(), d.Detail())
+		}
+	}
+	if got := vpsTestActionNames(actions.list()); !slices.Equal(got, []string{"PUT ", "POST /rebuild"}) {
+		t.Errorf("got requests %q, want the rename and the reinstallation only", got)
+	}
+	// The rename is read back; the rest shows in the next plan.
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"id":                       vpsTestId,
+		"display_name":             "web-02",
+		"options.auto_backup.cron": "0 3 * * *",
+		"power_state":              "ACTIVE",
+		"order.order_id":           fmt.Sprint(vpsTestOrderId),
+	})
+	if !vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is not set: the next plan would not reinstall the VPS")
+	}
+	if got := vpsTestPaidOrders(api); got != 1 {
+		t.Errorf("%d orders paid, want 1", got)
+	}
+}
+
+func TestVPSResourceCreateDeliveryTimeoutKeepsPending(t *testing.T) {
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	api.set(vpsTestOrderStatusPath, "delivering")
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"installation.ssh_key": tfStr(vpsTestSshKey),
+		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
+			"create": tfStr("100ms"),
+			"delete": vpsTfStringPtr(nil),
+			"update": vpsTfStringPtr(nil),
+		}),
+	}))
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error when the order is not delivered in time")
+	}
+	if !vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is not set: the next plan would not reinstall the VPS")
+	}
+	if got := actions.list(); len(got) != 0 {
+		t.Errorf("got action requests %q, want none", got)
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{"id": "<null>", "order.order_id": fmt.Sprint(vpsTestOrderId)})
+}
+
+func TestVPSResourceCreateNoSettingsNoAction(t *testing.T) {
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, nil))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
+	}
+	if got := actions.list(); len(got) != 0 {
+		t.Errorf("got action requests %q, want none", got)
+	}
+	if vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is set without any installation to apply")
+	}
+}
+
+// vpsTestImageIdPlan is the plan of a VPS to create from image_id.
+func vpsTestImageIdPlan(t *testing.T, imageId string) tfsdk.Plan {
+	t.Helper()
+	return vpsTestCreatePlan(t, map[string]attr.Value{
+		"installation.from.image_id":   tfStr(imageId),
+		"installation.from.image_name": ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+	})
+}
+
+// vpsTestCatalogWithImages is vpsTestCatalog with plan vps-2025-model1
+// offering images, in this order, and its addon families.
+func vpsTestCatalogWithImages(images []string) map[string]any {
+	return map[string]any{
+		"catalogId": 1234,
+		"locale":    map[string]any{"subsidiary": "FR", "currencyCode": "EUR"},
+		"plans": []any{map[string]any{
+			"planCode": "vps-2025-model1",
+			"configurations": []any{
+				map[string]any{"name": "vps_datacenter", "isCustom": false, "isMandatory": true, "values": vpsTestCatalogDatacenters},
+				map[string]any{"name": "vps_os", "isCustom": false, "isMandatory": false, "values": images},
+			},
+			"addonFamilies": vpsTestCatalogAddonFamilies,
+		}},
+	}
+}
+
+// The order catalog only knows image names: the VPS is ordered with the first
+// image of the catalog that takes no paid option, then reinstalled from
+// image_id.
+func TestVPSResourceCreateImageId(t *testing.T) {
+	api, cart, actions := vpsTestCreateSettingsAPI(t)
+	api.set("/1.0/order/catalog/public/vps", vpsTestCatalogWithImages([]string{
+		"AlmaLinux 8 - cPanel", "Windows Server 2022", "AlmaLinux 9", "Debian 12 - Plesk", "Debian 12",
+	}))
+	resp := vpsTestCreate(t, api, vpsTestImageIdPlan(t, vpsTestUbuntuId))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
+	}
+	configurations := map[string]any{}
+	for _, c := range cart.configurations {
+		configurations[fmt.Sprint(c["label"])] = c["value"]
+	}
+	if got, want := configurations["vps_os"], "AlmaLinux 9"; got != want {
+		t.Errorf("cart vps_os = %v, want %v, the first image of the catalog without paid option", got, want)
+	}
+	requests := actions.list()
+	if got := vpsTestActionNames(requests); !slices.Equal(got, []string{"POST /rebuild"}) {
+		t.Errorf("got requests %q, want the reinstallation only", got)
+	}
+	vpsTestCheckBody(t, "rebuild", vpsTestActionBody(t, requests, "POST /rebuild"), `{"imageId":"`+vpsTestUbuntuId+`"}`)
+	if !resp.State.Raw.IsFullyKnown() {
+		t.Errorf("the state holds unknown values: %v", resp.State.Raw)
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"installation.from.image_id":                 vpsTestUbuntuId,
+		"current_state.installation.from.image_name": "Ubuntu 24.04",
+	})
+	if vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is still set after the reinstallation")
+	}
+}
+
+func TestVPSResourceCreateImageIdUnavailable(t *testing.T) {
+	const unknownImage = "99999999-2222-4333-8444-555555555555"
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"installation.from.image_id":   tfStr(unknownImage),
+		"installation.from.image_name": ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+		"power_state":                  tfStr("SHUTOFF"),
+	}))
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error: the image id is not available")
+	}
+	d := resp.Diagnostics.Errors()[0]
+	if withPath, ok := d.(diag.DiagnosticWithPath); !ok || withPath.Path().String() != "installation.from.image_id" {
+		t.Errorf("error %v is not on installation.from.image_id", d)
+	}
+	for _, want := range []string{unknownImage, "Debian 12, Ubuntu 24.04", vpsSettingsPendingHint} {
+		if !strings.Contains(d.Detail(), want) {
+			t.Errorf("detail %q does not say %q", d.Detail(), want)
+		}
+	}
+	if got := actions.list(); len(got) != 0 {
+		t.Errorf("got action requests %q, want none", got)
+	}
+	if !vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is not set: the next plan would not reinstall the VPS")
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{"id": vpsTestId})
+}
+
+// Without an image that takes no paid option, a VPS cannot be ordered for
+// image_id.
+func TestVPSResourceCreateImageIdNoPlainImage(t *testing.T) {
+	api, _, _ := vpsTestCreateSettingsAPI(t)
+	api.set("/1.0/order/catalog/public/vps", vpsTestCatalogWithImages([]string{"AlmaLinux 8 - cPanel", "Windows Server 2022"}))
+	resp := vpsTestCreate(t, api, vpsTestImageIdPlan(t, vpsTestUbuntuId))
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error: no image of the catalog takes no paid option")
+	}
+	if d, ok := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath); !ok || d.Path().String() != "plan_code" {
+		t.Errorf("error %v is not on plan_code", resp.Diagnostics.Errors()[0])
+	}
+	if got := api.count("POST /1.0/order/cart"); got != 0 {
+		t.Errorf("POST /order/cart called %d times, want 0", got)
+	}
+}
+
+// One deadline, timeouts.create from the start of Create, covers the order,
+// the delivery and the settings: a slow order shortens the wait for the
+// delivery.
+func TestVPSResourceCreateOneDeadline(t *testing.T) {
+	const timeout, checkout = 600 * time.Millisecond, 400 * time.Millisecond
+	api, _, _ := vpsTestCreateSettingsAPI(t)
+	api.delays["/1.0/order/cart/"+vpsTestCartId+"/checkout"] = checkout
+	api.set(vpsTestOrderStatusPath, "delivering")
+
+	start := time.Now()
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"timeouts": types.ObjectValueMust(vpsTimeoutsAttrTypes(), map[string]attr.Value{
+			"create": tfStr(timeout.String()),
+			"delete": vpsTfStringPtr(nil),
+			"update": vpsTfStringPtr(nil),
+		}),
+	}))
+	elapsed := time.Since(start)
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error: the order is not delivered in time")
+	}
+	// A deadline restarted after the order would end after checkout + timeout.
+	if elapsed >= checkout+timeout-100*time.Millisecond {
+		t.Errorf("Create took %s, want about the create timeout %s", elapsed, timeout)
+	}
+}
+
+// Every setting is accepted when creating a VPS: the ones the order does not
+// take are applied once it is delivered.
+func TestVPSResourceModifyPlanAcceptsAllSettings(t *testing.T) {
+	cases := map[string]map[string]attr.Value{
+		"image_id": {
+			"installation.from.image_id":   tfStr(vpsTestUbuntuId),
+			"installation.from.image_name": vpsTfStringPtr(nil),
+		},
+		"ssh_key":                        {"installation.ssh_key": tfStr(vpsTestSshKey)},
+		"post_installation_script":       {"installation.post_installation_script": tfStr("#!/bin/sh")},
+		"send_password_by_email = false": {"installation.send_password_by_email": types.BoolValue(false), "installation.ssh_key": tfStr(vpsTestSshKey)},
+		"power_state = SHUTOFF":          {"power_state": tfStr("SHUTOFF")},
+		"power_state = RESCUE":           {"power_state": tfStr("RESCUE")},
+		"display_name":                   {"display_name": tfStr("web-02")},
+		"cron":                           {"options.auto_backup.cron": tfStr("0 3 * * *")},
+	}
+	for name, values := range cases {
 		t.Run(name, func(t *testing.T) {
 			api, _ := vpsTestOrderAPI(t)
-			resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, overrides))
-			if !resp.Diagnostics.HasError() {
-				t.Fatalf("expected %s to be refused", name)
+			resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, values))
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("unexpected plan error: %v", resp.Diagnostics)
+			}
+			// The catalog checks the plan code and the region; the image id
+			// is checked once the VPS is delivered.
+			if got := api.count("GET /1.0/order/catalog/public/vps"); got != 1 {
+				t.Errorf("catalog read %d times, want 1", got)
+			}
+			if got := api.count("GET " + vpsTestBase + "/images/available"); got != 0 {
+				t.Errorf("images/available read %d times, want 0", got)
 			}
 			if got := api.count("POST /1.0/order/cart"); got != 0 {
 				t.Errorf("POST /order/cart called %d times, want 0", got)
@@ -1044,6 +1317,8 @@ func TestVPSResourceCreateRefusesPostOrderSettings(t *testing.T) {
 	}
 }
 
+// testAccVPSResourceConfig takes the plan code, the region, the image name and
+// the order block (testAccVPSResourceOrder).
 const testAccVPSResourceConfig = `
 resource "ovh_vps" "vps" {
   plan_code = %q
@@ -1057,14 +1332,68 @@ resource "ovh_vps" "vps" {
       image_name = %q
     }
   }
-}
+%s}
 `
 
-// TestAccVPSResource_order orders a VPS, which is billed, then terminates it.
+// testAccVPSResourceOrder is the order block of the configuration, ordering
+// the options of a list of plan codes separated by commas, such as
+// OVH_VPS_ORDER_OPTIONS; none when the list is empty.
+func testAccVPSResourceOrder(options string) string {
+	var codes []string
+	for _, option := range strings.Split(options, ",") {
+		if option = strings.TrimSpace(option); option != "" {
+			codes = append(codes, fmt.Sprintf("%q", option))
+		}
+	}
+	if len(codes) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n  order = {\n    options = [%s]\n  }\n", strings.Join(codes, ", "))
+}
+
+// testAccVPSResourceSshKey is the public part of a key pair made for the test,
+// whose private part was thrown away.
+const testAccVPSResourceSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDRXZ5WO8MZFAY4NMQEl28RSDpqhOvuz7RAsK7E8RiF6 tf-acc-vps"
+
+// testAccVPSResourceUpdateConfig is testAccVPSResourceConfig with the settings
+// an update applies. An empty cron or sshKey leaves it out.
+func testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, displayName, powerState, cron, sshKey string) string {
+	options, key := "null", "null"
+	if cron != "" {
+		options = fmt.Sprintf("{\n    auto_backup = {\n      cron = %q\n    }\n  }", cron)
+	}
+	if sshKey != "" {
+		key = fmt.Sprintf("%q", sshKey)
+	}
+	return fmt.Sprintf(`
+resource "ovh_vps" "vps" {
+  plan_code    = %q
+  display_name = %q
+  power_state  = %q
+
+  location = {
+    region = %q
+  }
+
+  installation = {
+    from = {
+      image_name = %q
+    }
+    ssh_key = %s
+  }
+
+  options = %s
+%s}
+`, planCode, displayName, powerState, region, imageName, key, options, testAccVPSResourceOrder(orderOptions))
+}
+
+// TestAccVPSResource_order orders a VPS, which is billed, updates it, then
+// terminates it.
 func TestAccVPSResource_order(t *testing.T) {
 	planCode := os.Getenv("OVH_VPS_PLAN_CODE")
 	region := os.Getenv("OVH_VPS_REGION")
 	imageName := os.Getenv("OVH_VPS_IMAGE_NAME")
+	orderOptions := os.Getenv("OVH_VPS_ORDER_OPTIONS")
 
 	acc.Test(t, acc.TestCase{
 		PreCheck: func() {
@@ -1072,12 +1401,13 @@ func TestAccVPSResource_order(t *testing.T) {
 			checkEnvOrSkip(t, "OVH_VPS_PLAN_CODE")
 			checkEnvOrSkip(t, "OVH_VPS_REGION")
 			checkEnvOrSkip(t, "OVH_VPS_IMAGE_NAME")
+			checkEnvOrSkip(t, "OVH_VPS_ORDER_OPTIONS")
 		},
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy:             testAccCheckVPSDestroy,
 		Steps: []acc.TestStep{
 			{
-				Config: fmt.Sprintf(testAccVPSResourceConfig, planCode, region, imageName),
+				Config: fmt.Sprintf(testAccVPSResourceConfig, planCode, region, imageName, testAccVPSResourceOrder(orderOptions)),
 				Check: acc.ComposeTestCheckFunc(
 					acc.TestCheckResourceAttrSet("ovh_vps.vps", "id"),
 					acc.TestCheckResourceAttrSet("ovh_vps.vps", "order.order_id"),
@@ -1102,6 +1432,50 @@ func TestAccVPSResource_order(t *testing.T) {
 					"installation.post_installation_script",
 					"installation.send_password_by_email",
 				},
+			},
+			{
+				Config: testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, "tf-acc-vps-updated", "ACTIVE", "", ""),
+				Check: acc.ComposeTestCheckFunc(
+					acc.TestCheckResourceAttr("ovh_vps.vps", "display_name", "tf-acc-vps-updated"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.display_name", "tf-acc-vps-updated"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.power_state", "ACTIVE"),
+				),
+			},
+			{
+				Config: testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, "tf-acc-vps-updated", "SHUTOFF", "", ""),
+				Check: acc.ComposeTestCheckFunc(
+					acc.TestCheckResourceAttr("ovh_vps.vps", "power_state", "SHUTOFF"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.power_state", "SHUTOFF"),
+				),
+			},
+			{
+				Config: testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, "tf-acc-vps-updated", "ACTIVE", "0 2 * * *", ""),
+				Check: acc.ComposeTestCheckFunc(
+					acc.TestCheckResourceAttr("ovh_vps.vps", "power_state", "ACTIVE"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.power_state", "ACTIVE"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "options.auto_backup.cron", "0 2 * * *"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.options.auto_backup.cron", "0 2 * * *"),
+				),
+			},
+			{
+				// Rescue mode: netboot mode rescue, then a reboot.
+				Config: testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, "tf-acc-vps-updated", "RESCUE", "0 2 * * *", ""),
+				Check: acc.ComposeTestCheckFunc(
+					acc.TestCheckResourceAttr("ovh_vps.vps", "power_state", "RESCUE"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.power_state", "RESCUE"),
+				),
+			},
+			{
+				// Adding the SSH key reinstalls the VPS, and leaving RESCUE
+				// boots it on its disk.
+				Config: testAccVPSResourceUpdateConfig(planCode, region, imageName, orderOptions, "tf-acc-vps-updated", "ACTIVE", "0 2 * * *", testAccVPSResourceSshKey),
+				Check: acc.ComposeTestCheckFunc(
+					acc.TestCheckResourceAttr("ovh_vps.vps", "installation.ssh_key", testAccVPSResourceSshKey),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.power_state", "ACTIVE"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.installation.from.image_name", imageName),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.display_name", "tf-acc-vps-updated"),
+					acc.TestCheckResourceAttr("ovh_vps.vps", "current_state.options.auto_backup.cron", "0 2 * * *"),
+				),
 			},
 		},
 	})
@@ -1149,7 +1523,7 @@ func TestAccVPSResource_import(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []acc.TestStep{
 			{
-				Config:        fmt.Sprintf(testAccVPSResourceConfig, "vps-2025-model1", "eu-west-gra", "Debian 12"),
+				Config:        fmt.Sprintf(testAccVPSResourceConfig, "vps-2025-model1", "eu-west-gra", "Debian 12", ""),
 				ResourceName:  "ovh_vps.vps",
 				ImportState:   true,
 				ImportStateId: vps,
@@ -1378,7 +1752,7 @@ func TestVPSResourceCreateInterrupted(t *testing.T) {
 	plan := vpsTestCreatePlan(t, nil)
 	r := &vpsResource{config: api.config(t)}
 	resp := &resource.CreateResponse{State: tfsdk.State{Schema: plan.Schema, Raw: tftypes.NewValue(plan.Raw.Type(), nil)}}
-	vpsTestNewPrivate(t, &resp.Private)
+	vpsTestNewPrivate(t, &resp.Private) // as the framework does
 	r.Create(ctx, resource.CreateRequest{Plan: plan}, resp)
 
 	if !resp.Diagnostics.HasError() {
@@ -1562,6 +1936,10 @@ func TestVPSResourceModifyPlanChecksCatalog(t *testing.T) {
 		{"plan_code", tfStr("vps-2025-model9")},
 		{"location.region", tfStr("eu-west-xyz")},
 		{"installation.from.image_name", tfStr("Debian 11")},
+		{"order.options", types.SetValueMust(types.StringType, []attr.Value{
+			types.StringValue("option-snapshot-2025-model1"),
+			types.StringValue("option-unknown"),
+		})},
 	}
 	for _, c := range cases {
 		t.Run(c.attribute, func(t *testing.T) {
@@ -1573,6 +1951,14 @@ func TestVPSResourceModifyPlanChecksCatalog(t *testing.T) {
 			d, ok := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath)
 			if !ok || d.Path().String() != c.attribute {
 				t.Errorf("error %v is not on %s", resp.Diagnostics.Errors()[0], c.attribute)
+			}
+			if c.attribute == "order.options" {
+				detail := resp.Diagnostics.Errors()[0].Detail()
+				for _, want := range []string{`"option-unknown"`, "option-auto-backup-2025-7-model1", "option-snapshot-2025-model1"} {
+					if !strings.Contains(detail, want) {
+						t.Errorf("detail %q does not say %s", detail, want)
+					}
+				}
 			}
 			for _, request := range []string{"POST /1.0/order/cart", fmt.Sprintf("POST /1.0/me/order/%d/pay", vpsTestOrderId)} {
 				if got := api.count(request); got != 0 {
@@ -1608,4 +1994,223 @@ func TestVPSResourceModifyPlanChecksCatalog(t *testing.T) {
 			t.Errorf("%s called %d times, want 0: Create checks an unknown plan code", catalogRequest, got)
 		}
 	})
+}
+
+// The plan fails when order.options holds no option of a mandatory addon
+// family of the plan, but os, whose option the cart adds from the image: one
+// error per family, in the order of the catalog, listing its options.
+func TestVPSResourceModifyPlanChecksMandatoryOptions(t *testing.T) {
+	const (
+		backup  = "Plan vps-2025-model1 requires one option of family automatedBackup in order.options. Possible options: option-auto-backup-2025-1-model1, option-auto-backup-2025-7-model1"
+		storage = "Plan vps-2025-model1 requires one option of family storage in order.options. Possible options: option-storage-local-2025-model1"
+	)
+	for name, tc := range map[string]struct {
+		order types.Object
+		want  []string
+	}{
+		// No os option: never required.
+		"families covered": {
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-auto-backup-2025-7-model1", "option-storage-local-2025-model1")),
+		},
+		"automatedBackup missing": {
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-storage-local-2025-model1", "option-snapshot-2025-model1")),
+			want:  []string{backup},
+		},
+		"both missing": {
+			order: vpsTestOrderConfig(vpsTestOptionsSet("option-snapshot-2025-model1")),
+			want:  []string{backup, storage},
+		},
+		"no order": {
+			order: types.ObjectNull(vpsOrderAttrTypes()),
+			want:  []string{backup, storage},
+		},
+		// Left to Create.
+		"options unknown": {
+			order: vpsTestOrderConfig(types.SetUnknown(types.StringType)),
+		},
+		"option unknown": {
+			order: vpsTestOrderConfig(types.SetValueMust(types.StringType, []attr.Value{
+				types.StringValue("option-storage-local-2025-model1"), types.StringUnknown(),
+			})),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := vpsTestOrderAPI(t)
+			resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, map[string]attr.Value{"order": tc.order}))
+			var got []string
+			for _, d := range resp.Diagnostics.Errors() {
+				if p, ok := d.(diag.DiagnosticWithPath); !ok || p.Path().String() != "order.options" || d.Summary() != "Option required for this plan" {
+					t.Errorf("unexpected error %v", d)
+					continue
+				}
+				got = append(got, d.Detail())
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got errors %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// vpsTestCatalogWithFamilies is vpsTestCatalog with the addon families of
+// plan vps-2025-model1 changed by change, one copy each; a family that change
+// returns nil for is removed.
+func vpsTestCatalogWithFamilies(change func(family map[string]any) map[string]any) map[string]any {
+	var families []any
+	for _, f := range vpsTestCatalogAddonFamilies {
+		if family := change(maps.Clone(f.(map[string]any))); family != nil {
+			families = append(families, family)
+		}
+	}
+	catalog := maps.Clone(vpsTestCatalog)
+	var plans []any
+	for _, p := range vpsTestCatalog["plans"].([]any) {
+		plan := maps.Clone(p.(map[string]any))
+		if plan["planCode"] == "vps-2025-model1" {
+			plan["addonFamilies"] = families
+		}
+		plans = append(plans, plan)
+	}
+	catalog["plans"] = plans
+	return catalog
+}
+
+// Every addon family of the VPS catalog is exclusive: order.options holds one
+// option of a family at most.
+func TestVPSResourceModifyPlanChecksExclusiveFamilies(t *testing.T) {
+	api, _ := vpsTestOrderAPI(t)
+	resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, map[string]attr.Value{
+		"order": vpsTestOrderConfig(vpsTestOptionsSet(
+			"option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1", "option-storage-local-2025-model1",
+		)),
+	}))
+	errs := resp.Diagnostics.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), resp.Diagnostics)
+	}
+	d, ok := errs[0].(diag.DiagnosticWithPath)
+	if !ok || d.Path().String() != "order.options" || d.Summary() != "Too many options of one family" {
+		t.Errorf("unexpected error %v", errs[0])
+	}
+	want := `Plan vps-2025-model1 takes one option of family automatedBackup at most, but order.options holds "option-auto-backup-2025-1-model1", "option-auto-backup-2025-7-model1"`
+	if errs[0].Detail() != want {
+		t.Errorf("got detail %q, want %q", errs[0].Detail(), want)
+	}
+}
+
+// options.auto_backup needs an option of the automated backup family in the
+// order: the VPS delivered without it reads no automated backup, which
+// Terraform would take for an inconsistent result.
+func TestVPSResourceModifyPlanChecksAutoBackup(t *testing.T) {
+	optional := func(family map[string]any) map[string]any {
+		if family["name"] == "automatedBackup" {
+			family["mandatory"] = false
+		}
+		return family
+	}
+	absent := func(family map[string]any) map[string]any {
+		if family["name"] == "automatedBackup" {
+			return nil
+		}
+		return family
+	}
+	autoBackup := types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+		"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{"cron": vpsTfStringPtr(nil)}),
+	})
+	for name, tc := range map[string]struct {
+		catalog map[string]any
+		options []string
+		backup  attr.Value
+		want    []string // summary: detail
+	}{
+		"ordered": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-auto-backup-2025-7-model1", "option-storage-local-2025-model1"},
+			backup:  autoBackup,
+		},
+		"not requested": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  types.ObjectNull(vpsOptionsAttrTypes()),
+		},
+		"not ordered": {
+			catalog: vpsTestCatalogWithFamilies(optional),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want: []string{"Automated backup not ordered: options.auto_backup needs the automated backup of the VPS: order one option of family automatedBackup in order.options, or remove options.auto_backup. " +
+				"Possible options: option-auto-backup-2025-1-model1, option-auto-backup-2025-7-model1"},
+		},
+		"no automated backup": {
+			catalog: vpsTestCatalogWithFamilies(absent),
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want:    []string{"No automated backup for this plan: Plan vps-2025-model1 has no automated backup option: remove options.auto_backup"},
+		},
+		// The mandatory family already tells it.
+		"mandatory family": {
+			catalog: vpsTestCatalog,
+			options: []string{"option-storage-local-2025-model1"},
+			backup:  autoBackup,
+			want: []string{"Option required for this plan: Plan vps-2025-model1 requires one option of family automatedBackup in order.options. " +
+				"Possible options: option-auto-backup-2025-1-model1, option-auto-backup-2025-7-model1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := vpsTestOrderAPI(t)
+			api.set("/1.0/order/catalog/public/vps", tc.catalog)
+			resp := vpsTestModifyPlanCreate(t, api, vpsTestCreateConfig(t, map[string]attr.Value{
+				"order":   vpsTestOrderConfig(vpsTestOptionsSet(tc.options...)),
+				"options": tc.backup,
+			}))
+			var got []string
+			for _, d := range resp.Diagnostics.Errors() {
+				got = append(got, d.Summary()+": "+d.Detail())
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got errors %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// Create checks it again: nothing is ordered.
+	t.Run("create", func(t *testing.T) {
+		api, _ := vpsTestOrderAPI(t)
+		api.set("/1.0/order/catalog/public/vps", vpsTestCatalogWithFamilies(optional))
+		resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+			"order": vpsTestOrderPlan(vpsTestOptionsSet("option-storage-local-2025-model1")),
+			"options": types.ObjectValueMust(vpsOptionsAttrTypes(), map[string]attr.Value{
+				"auto_backup": types.ObjectValueMust(vpsAutoBackupAttrTypes(), map[string]attr.Value{
+					"cron": ovhtypes.TfStringValue{StringValue: types.StringUnknown()},
+				}),
+			}),
+		}))
+		errs := resp.Diagnostics.Errors()
+		if len(errs) != 1 || errs[0].Summary() != "Automated backup not ordered" {
+			t.Fatalf("got errors %v, want the automated backup not ordered", resp.Diagnostics)
+		}
+		if got := api.count("POST /1.0/order/cart"); got != 0 {
+			t.Errorf("POST /order/cart called %d times, want 0", got)
+		}
+	})
+}
+
+// At apply time, an order the configuration leaves out is unknown in the
+// plan: it holds no option, and nothing is ordered.
+func TestVPSResourceCreateChecksMandatoryOptions(t *testing.T) {
+	api, _ := vpsTestOrderAPI(t)
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{"order": types.ObjectUnknown(vpsOrderAttrTypes())}))
+	if got := len(resp.Diagnostics.Errors()); got != 2 {
+		t.Fatalf("got %d errors, want 2: %v", got, resp.Diagnostics)
+	}
+	for i, family := range []string{"automatedBackup", "storage"} {
+		if detail := resp.Diagnostics.Errors()[i].Detail(); !strings.Contains(detail, "family "+family) {
+			t.Errorf("error %d %q does not name the family %s", i, detail, family)
+		}
+	}
+	if got := api.count("POST /1.0/order/cart"); got != 0 {
+		t.Errorf("POST /order/cart called %d times, want 0", got)
+	}
+	if !resp.State.Raw.IsNull() {
+		t.Error("nothing must be saved in the state")
+	}
 }
