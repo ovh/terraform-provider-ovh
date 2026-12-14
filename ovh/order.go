@@ -13,7 +13,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
-	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
@@ -587,6 +586,12 @@ func orderDeleteFromResource(d *schema.ResourceData, meta interface{}, terminate
 }
 
 func orderDelete(config *Config, terminate TerminateFunc, confirm ConfirmTerminationFunc) error {
+	return orderDeleteWithTimeout(context.Background(), config, 30*time.Minute, terminate, confirm)
+}
+
+// orderDeleteWithTimeout is orderDelete, waiting for the termination email at
+// most timeout, or until ctx is done.
+func orderDeleteWithTimeout(ctx context.Context, config *Config, timeout time.Duration, terminate TerminateFunc, confirm ConfirmTerminationFunc) error {
 	oldEmailsIds, err := notificationEmailSortedIds(config)
 	if err != nil {
 		return err
@@ -609,15 +614,15 @@ func orderDelete(config *Config, terminate TerminateFunc, confirm ConfirmTermina
 
 	var email *NotificationEmail
 	// wait for email
-	err = resource.Retry(30*time.Minute, func() *resource.RetryError {
+	err = retry.RetryContext(ctx, timeout, func() *retry.RetryError {
 		email, err = getNewNotificationEmail(matches, oldEmailsIds, config)
 		if err != nil {
 			log.Printf("[DEBUG] error while getting email notification. retry: %v", err)
-			return resource.RetryableError(err)
+			return retry.RetryableError(err)
 		}
 
 		if email == nil {
-			return resource.RetryableError(fmt.Errorf("email notification not found"))
+			return retry.RetryableError(fmt.Errorf("email notification not found"))
 		}
 
 		// Successful cascade delete
