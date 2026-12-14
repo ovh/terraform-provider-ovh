@@ -2,7 +2,8 @@
 
 🧨 Breaking changes:
 
-* The Go module path is now `github.com/ovh/terraform-provider-ovh/v3`. This only affects Go code that imports the provider packages: replace `/v2` with `/v3` in its imports. Terraform configurations are not affected
+A full migration guide is available [here: docs/guides/migrating_to_v3.md](https://github.com/ovh/terraform-provider-ovh/blob/master/docs/guides/migrating_to_v3.md)
+
 * `r/ovh_dedicated_server_update`: Remove the resource, deprecated since v2.0.0. Import the server into an `ovh_dedicated_server` resource, which covers the same use cases ([#1644](https://github.com/ovh/terraform-provider-ovh/pull/1644))
 * `r/ovh_vrack_ip`: Remove the `zone` attribute
 * `r/ovh_vrackservices`, `d/ovh_vrackservices`, `d/ovh_vrackservicess`: Follow the vRack Services API revision `2026-06`. The service ranges and their service endpoints move from `subnets[]` to `services.service_range[]`, linked to their subnet by `subnet_cidr`, in `target_spec` and in `current_state`. `target_spec.subnets[].az` is required, `current_state.subnets[].service_range.reserved_ips` becomes `used_reserved_ips` and `remaining_reserved_ips`, and `current_state.product_status` becomes `current_state.configuration_status.status`, where `READY` replaces `ACTIVE`. The state is migrated automatically, and the vRack Services is neither replaced nor updated ([#1575](https://github.com/ovh/terraform-provider-ovh/pull/1575))
@@ -11,6 +12,7 @@
 * `r/ovh_cloud_instance`, `d/ovh_cloud_instance`: Remove the deprecated `volume_ids` attribute. Use `volumes`, a list of `{ id, role }`: replace `volume_ids = [a, b]` with `volumes = [{ id = a }, { id = b }]`, and on an instance with no `image_id` give its boot volume the role `BOOT`. The state already holds `volumes`, so the migration plans no change on the instance
 * `d/ovh_cloud_floating_ip`, `d/ovh_cloud_floating_ips`, `d/ovh_cloud_gateway`, `d/ovh_cloud_gateways`, `d/ovh_cloud_instance_flavor`, `d/ovh_cloud_instance_flavors`, `d/ovh_cloud_instance_image`, `d/ovh_cloud_instance_images`, `d/ovh_cloud_key_manager_container`, `d/ovh_cloud_key_manager_containers`, `d/ovh_cloud_key_manager_secret`, `d/ovh_cloud_key_manager_secrets`, `d/ovh_cloud_network_private_vrack_subnet`, `d/ovh_cloud_network_private_vrack_subnets`, `d/ovh_cloud_storage_block_volume`, `d/ovh_cloud_storage_block_volumes`, `d/ovh_cloud_storage_block_volume_snapshot`, `d/ovh_cloud_storage_block_volume_snapshots`, `d/ovh_cloud_storage_file_share`, `d/ovh_cloud_storage_file_shares`, `d/ovh_cloud_storage_file_share_network`, `d/ovh_cloud_storage_file_share_networks`: Remove the deprecated `location` attribute. Use `region` and `availability_zone`
 * `d/ovh_cloud_instance_snapshot`, `d/ovh_cloud_instance_snapshots`, `d/ovh_cloud_network_private_vrack`, `d/ovh_cloud_network_private_vracks`, `d/ovh_cloud_security_group`, `d/ovh_cloud_security_groups`, `d/ovh_cloud_storage_block_volume_backup`, `d/ovh_cloud_storage_block_volume_backups`, `d/ovh_cloud_storage_object_bucket`, `d/ovh_cloud_storage_object_buckets`, `d/ovh_cloud_storage_swift_container`, `d/ovh_cloud_storage_swift_containers`: Remove the deprecated `location` attribute. Use `region`
+* The Go module path is now `github.com/ovh/terraform-provider-ovh/v3`. This only affects Go code that imports the provider packages: replace `/v2` with `/v3` in its imports. Terraform configurations are not affected
 
 🎉 Features:
 
