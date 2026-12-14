@@ -57,8 +57,8 @@ const (
 	vpsDescResourceRegion         = "OVHcloud region code, such as eu-west-gra, among the regions of GET /v2/location. " + vpsRequiresReplaceDescription
 	vpsDescResourcePowerState     = "Power state you request: ACTIVE, RESCUE or SHUTOFF. Defaults to ACTIVE. Until the VPS API v2 is available, it is read from the current power state, and keeps its value while the VPS is in a transitional state (installing, rebooting...)"
 	vpsDescResourceInstallFrom    = "Source to install the VPS from. Set exactly one of image_id and image_name. After an import or the migration of the state, both are read from the image installed on the VPS. " + vpsReinstallDescription
-	vpsDescSshKey                 = "Public SSH key to inject, in OpenSSH public key format. " + vpsReinstallDescription
-	vpsDescPostInstallationScript = "Script run after the installation. Write-only: it is never read back. " + vpsReinstallDescription
+	vpsDescSshKey                 = "Public SSH key to inject, in OpenSSH public key format. " + vpsReinstallDescription + `. Remove it to keep the current key for the next reinstallation, set it to "" to reinstall without a key`
+	vpsDescPostInstallationScript = "Script run after the installation. Write-only: it is never read back. " + vpsReinstallDescription + `. Removing it, or setting it to "", does not reinstall the VPS, and a reinstallation then runs no script`
 	vpsDescSendPasswordByEmail    = "Send the generated root password to you by email. Defaults to true"
 	vpsDescOrder                  = "Order of the VPS. Its settings are only used to order the VPS: changing them afterwards orders nothing and changes nothing on the VPS, and terraform plan warns about it"
 	vpsDescOrderDuration          = "Duration of the order, in ISO 8601 format, such as P1M for one month. Defaults to P1M. Only used to order the VPS: changing it afterwards changes nothing, with a warning"
@@ -126,9 +126,13 @@ func vpsResourceAttributes() map[string]schema.Attribute {
 
 	sshKey := str(vpsDescSshKey)
 	sshKey.Optional = true
+	sshKey.Computed = true
+	sshKey.PlanModifiers = []planmodifier.String{vpsKeepStateWhenUnset()}
 	script := str(vpsDescPostInstallationScript)
 	script.Optional = true
+	script.Computed = true
 	script.Sensitive = true
+	script.PlanModifiers = []planmodifier.String{vpsKeepStateWhenUnset()}
 	installation := object(vpsDescInstallation, map[string]schema.Attribute{
 		"from":                     from,
 		"ssh_key":                  sshKey,

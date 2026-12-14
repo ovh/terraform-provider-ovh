@@ -1144,6 +1144,49 @@ func TestVPSResourceCreateNoSettingsNoAction(t *testing.T) {
 	}
 }
 
+// An empty key or script is what the order installs: the VPS is not
+// reinstalled once delivered, and the state keeps them empty.
+func TestVPSResourceCreateEmptyKeyAndScriptNoAction(t *testing.T) {
+	api, _, actions := vpsTestCreateSettingsAPI(t)
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"installation.ssh_key":                  tfStr(""),
+		"installation.post_installation_script": tfStr(""),
+	}))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
+	}
+	if got := actions.list(); len(got) != 0 {
+		t.Errorf("got action requests %q, want none", got)
+	}
+	if vpsTestPending(t, resp.Private) {
+		t.Error("installation_pending is set without any installation to apply")
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"installation.ssh_key":                  "",
+		"installation.post_installation_script": "",
+	})
+}
+
+// A key and a script left out are null after Create, even planned unknown.
+func TestVPSResourceCreateKeyAndScriptLeftOut(t *testing.T) {
+	api, _, _ := vpsTestCreateSettingsAPI(t)
+	unknown := ovhtypes.TfStringValue{StringValue: types.StringUnknown()}
+	resp := vpsTestCreate(t, api, vpsTestCreatePlan(t, map[string]attr.Value{
+		"installation.ssh_key":                  unknown,
+		"installation.post_installation_script": unknown,
+	}))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected create error: %v", resp.Diagnostics)
+	}
+	if !resp.State.Raw.IsFullyKnown() {
+		t.Errorf("the state holds unknown values: %v", resp.State.Raw)
+	}
+	vpsTestCheckValues(t, resp.State.Raw, map[string]string{
+		"installation.ssh_key":                  "<null>",
+		"installation.post_installation_script": "<null>",
+	})
+}
+
 // vpsTestImageIdPlan is the plan of a VPS to create from image_id.
 func vpsTestImageIdPlan(t *testing.T, imageId string) tfsdk.Plan {
 	t.Helper()

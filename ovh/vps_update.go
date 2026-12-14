@@ -106,13 +106,36 @@ type vpsV1RebuildBody struct {
 	DoNotSendPassword *bool   `json:"doNotSendPassword,omitempty"`
 }
 
+// body returns the request that reinstalls the VPS from imageId. An empty key
+// or script is left out: the VPS is reinstalled without a key, or runs no
+// script.
 func (b *vpsRebuild) body(imageId string) vpsV1RebuildBody {
-	body := vpsV1RebuildBody{ImageId: imageId, PublicSshKey: b.SshKey, PostInstallScript: b.PostInstallScript}
-	if b.SshKey != nil {
+	nonEmpty := func(s *string) *string {
+		if s == nil || *s == "" {
+			return nil
+		}
+		return s
+	}
+	body := vpsV1RebuildBody{ImageId: imageId, PublicSshKey: nonEmpty(b.SshKey), PostInstallScript: nonEmpty(b.PostInstallScript)}
+	if body.PublicSshKey != nil {
 		doNotSend := !b.SendPasswordByEmail
 		body.DoNotSendPassword = &doNotSend
 	}
 	return body
+}
+
+// keepConfiguredScript leaves out of the reinstallation the script config, the
+// installation of the configuration, does not set. Removed from the
+// configuration, the script stays in the state (vpsKeepStateWhenUnset), but it
+// is only sent with a reinstallation the configuration sets it for, as the
+// write-only postInstallationScript of the VPS API v2.
+func (b *vpsRebuild) keepConfiguredScript(config types.Object) {
+	if b == nil {
+		return
+	}
+	if script := vpsAttributeAt(config, "post_installation_script"); script == nil || script.IsNull() {
+		b.PostInstallScript = nil
+	}
 }
 
 // vpsPlannedChanges returns the changes from state to plan that call the API:
@@ -309,14 +332,20 @@ func (r *vpsResource) applySteps(ctx context.Context, data *VPSResourceModel, pl
 			return diags
 		}
 		// Accepted and not failed: the VPS is reinstalled, or being
-		// reinstalled even when the wait ended first. The next plan does not
-		// reinstall it again.
+		// reinstalled even when the wait ended first, or could not be
+		// followed. The next plan does not reinstall it again.
 		data.Installation = plan.Installation
 		diags.Append(private.SetKey(ctx, vpsPrivateInstallationPending, nil)...)
 		diags.Append(private.SetKey(ctx, vpsPrivateInstallationKnown, []byte("true"))...)
-		if err != nil {
+		switch {
+		case err == nil:
+		case vpsWaitStopped(err):
 			diags.AddError(fmt.Sprintf("The reinstallation of VPS %s is still running", id),
 				fmt.Sprintf("The state holds the new installation: %s", err))
+			return diags
+		default:
+			diags.AddError(fmt.Sprintf("Error waiting for the reinstallation of VPS %s", id),
+				fmt.Sprintf("API v1 accepted the reinstallation, and the state holds the new installation, but waiting for its end failed: %s", err))
 			return diags
 		}
 	}
