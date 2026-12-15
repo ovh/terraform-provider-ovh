@@ -85,12 +85,12 @@ The following arguments are supported:
     * `load_balancer_subnet_id` - (Optional) Subnet ID of the load balancers. Supported on `FREE` only, where it can be changed or removed after creation. Omitting it or setting it to `null` plans its removal.
     * `default_egress` - (Optional) Default egress route of the nodes. Defaults to `MANAGED_GATEWAY` on `STANDARD` and `NODE_PUBLIC_INTERFACE` on `FREE`. Terraform will only perform drift detection of its value when present in a configuration.
       * `type` - (Required by the API) `MANAGED_GATEWAY`, `NODE_PUBLIC_INTERFACE` or `USER_GATEWAY`.
-      * `user_gateway` - (Optional) Required when `type` is `USER_GATEWAY`: `ip` (required by the API) of the gateway.
+      * `user_gateway` - (Optional) Only allowed when `type` is `USER_GATEWAY`: `ip` (required by the API) of the gateway. Required on `FREE` and rejected on `STANDARD`, where `USER_GATEWAY` configures no gateway on the nodes. The cluster does not check the egress route.
 * `name` - (Optional) Cluster name. Generated when omitted.
 * `version` - (Optional) Kubernetes version: a minor (`1.34`) resolves to its latest patch, or a full version (`1.34.1-2`). Changing it upgrades the cluster in place. A full version is kept as declared after automatic patch upgrades: see `current_state.deployed_version` for the running one. Defaults to the latest version. Terraform will only perform drift detection of its value when present in a configuration.
 * `ip_allocation_policy` - (Optional) Internal addressing: `pods` and `services` IPv4 CIDR blocks. Defaults to the CIDR blocks chosen by the API. Terraform will only perform drift detection of its value when present in a configuration. **Changing a configured value recreates the resource.**
 * `api_server` - (Optional) Control-plane exposure.
-  * `access.authorized_ips.rules` - (Optional) List of `{ cidr = "..." }` allowed to reach the API server. The API defaults this to a list with `0.0.0.0/0`. Terraform will only perform drift detection of its value when present in a configuration.
+  * `access.authorized_ips.rules` - (Optional) List of `{ cidr = "..." }` allowed to reach the API server. An empty list means no restriction, which is the default. Set `rules = []` to remove every restriction: removing the block keeps the current rules. Terraform will only perform drift detection of its value when present in a configuration.
   * `admission_plugins` - (Optional) Map of admission plugin name to `{ enabled = true|false }`. Plugins the API enables by default are all listed under `current_state.api_server.admission_plugins`; only the declared ones are managed. Terraform will only perform drift detection of its value when present in a configuration.
 * `authentication` - (Optional) Control-plane authentication.
   * `type` - (Required by the API) `OIDC`.
