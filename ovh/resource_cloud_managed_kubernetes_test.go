@@ -150,8 +150,9 @@ removed {
 	})
 }
 
-// testAccCloudManagedKubernetesConfigRestricted adds an API server allowlist to the base config.
-func testAccCloudManagedKubernetesConfigRestricted(serviceName, region, name string) string {
+// testAccCloudManagedKubernetesConfigAuthorizedIps adds an API server allowlist (an HCL list) to the
+// base config.
+func testAccCloudManagedKubernetesConfigAuthorizedIps(serviceName, region, name, rules string) string {
 	return fmt.Sprintf(`
 resource "ovh_cloud_managed_kubernetes" "test" {
   service_name = "%s"
@@ -163,10 +164,10 @@ resource "ovh_cloud_managed_kubernetes" "test" {
   network = { type = "PUBLIC" }
 
   api_server = {
-    access = { authorized_ips = { rules = [{ cidr = "203.0.113.0/24" }] } }
+    access = { authorized_ips = { rules = %s } }
   }
 }
-`, serviceName, region, name)
+`, serviceName, region, name, rules)
 }
 
 func TestAccCloudManagedKubernetes_update(t *testing.T) {
@@ -183,14 +184,24 @@ func TestAccCloudManagedKubernetes_update(t *testing.T) {
 				Config: testAccCloudManagedKubernetesConfig(serviceName, region, name, true),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "name", name),
-					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "api_server.access.authorized_ips.rules.0.cidr", "0.0.0.0/0"),
+					// No default allowlist: an unrestricted API server reads as an empty list.
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "api_server.access.authorized_ips.rules.#", "0"),
 				),
 			},
 			{
-				Config: testAccCloudManagedKubernetesConfigRestricted(serviceName, region, nameUpdated),
+				Config: testAccCloudManagedKubernetesConfigAuthorizedIps(serviceName, region, nameUpdated, `[{ cidr = "203.0.113.0/24" }]`),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "name", nameUpdated),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "api_server.access.authorized_ips.rules.0.cidr", "203.0.113.0/24"),
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "resource_status", "READY"),
+				),
+			},
+			{
+				// An empty list removes every restriction.
+				Config: testAccCloudManagedKubernetesConfigAuthorizedIps(serviceName, region, nameUpdated, `[]`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "api_server.access.authorized_ips.rules.#", "0"),
+					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "current_state.api_server.access.authorized_ips.rules.#", "0"),
 					resource.TestCheckResourceAttr("ovh_cloud_managed_kubernetes.test", "resource_status", "READY"),
 				),
 			},

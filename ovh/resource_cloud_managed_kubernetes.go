@@ -88,8 +88,8 @@ func managedKubernetesResourceAttributes() map[string]schema.Attribute {
 	replaceIfSet := stringplanmodifier.RequiresReplaceIfConfigured()
 
 	authorizedIps := optionalObject("IP allowlist for the API server", map[string]schema.Attribute{
-		"rules": optionalNestedList("Authorized CIDR blocks", map[string]schema.Attribute{
-			"cidr": optionalString("Authorized CIDR block, for example 203.0.113.0/24. Allow-all is 0.0.0.0/0"),
+		"rules": optionalNestedList("Authorized CIDR blocks. An empty list means no restriction", map[string]schema.Attribute{
+			"cidr": optionalString("Authorized CIDR block, for example 203.0.113.0/24"),
 		}),
 	})
 
