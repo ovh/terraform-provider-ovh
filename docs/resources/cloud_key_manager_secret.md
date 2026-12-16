@@ -6,6 +6,8 @@ subcategory : "Key Manager"
 
 Creates a secret in the Barbican Key Manager service for a public cloud project.
 
+~> By default, a destroy or a replacement of the secret fails while a load balancer listener uses it as a TLS certificate or a key manager container holds it. With `force_destroy = true`, it is removed from these listeners and containers, even when they are not managed by this configuration, and they are kept. Apply the change before the destroy or the replacement: the value in the state is the one used. In both cases, it fails when the secret is the last certificate of a listener, or when a container that holds it is used by a listener.
+
 ## Example Usage
 
 Create an opaque secret with a base64-encoded payload:
@@ -42,6 +44,7 @@ The following arguments are supported:
 * `payload_content_type` - (Optional, Forces new resource) Content type of the secret payload. Possible values: `TEXT_PLAIN`, `APPLICATION_OCTET_STREAM`, `APPLICATION_PKIX_CERT`, `APPLICATION_PKCS8`.
 * `expiration` - (Optional, Forces new resource) Expiration date of the secret in RFC3339 format.
 * `metadata` - (Optional) Key-value metadata for the secret. This is the only mutable field on a secret.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also removes the secret from the load balancer listeners and the key manager containers that use it. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

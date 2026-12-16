@@ -6,6 +6,8 @@ subcategory : "Private Network"
 
 Creates a subnet in a private network (vRack) in a public cloud project.
 
+~> By default, a destroy or a replacement of the subnet fails while another resource uses it, or while it holds an unused interface. With `force_destroy = true`, the load balancer members and the interfaces on it are deleted, even when they are not managed by this configuration. The instances, gateways and VPN gateways are detached and kept. An interface that also has an address on another subnet only loses its address on this one. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```terraform
@@ -57,6 +59,7 @@ The following arguments are supported:
 * `host_routes` - (Optional) Static routes handed to the instances of the subnet through DHCP. A list replaces the current routes. `host_routes = []` removes them all. When the attribute is left out, the current routes are kept. Each route has:
   * `destination` - (Required) CIDR reached through the next hop.
   * `next_hop` - (Required) IP address, inside the subnet, that traffic to the destination is sent to.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the load balancer members and the interfaces on the subnet. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

@@ -14,6 +14,9 @@ type CloudInstanceSnapshotModel struct {
 	InstanceId  ovhtypes.TfStringValue `tfsdk:"instance_id"`
 	Name        ovhtypes.TfStringValue `tfsdk:"name"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
 	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`

@@ -45,6 +45,20 @@ What changes on every new resource:
 - **Most arguments update in place.** The legacy resources recreated the object on almost every change; the new ones resize, rename, retype, attach and detach without recreation. Each resource page lists the arguments that still force a replacement.
 - **One resource per concern.** The legacy instance could create its network, gateway, floating IP and SSH key inline; the legacy load balancer embedded its listeners, pools and members. The new resources reference each other by ID instead.
 - **Import IDs no longer carry the region:** `<service_name>/<id>`, and `<service_name>/<parent_id>/<id>` for child resources.
+- **A destroy waits until the resource is gone.** Deletes run in the background. An interface attached to an instance through `interfaceId` is detached and kept when the instance is destroyed.
+- **`force_destroy` unblocks a destroy.** By default, the destroy or the replacement of the resources below fails while something uses them, even when it is not managed by the configuration. Set `force_destroy = true`, and apply it before the destroy, to also delete:
+  - `ovh_cloud_storage_block_volume`: the snapshots of the volume.
+  - `ovh_cloud_storage_block_volume_backup`: the incremental backups made on top of the backup.
+  - `ovh_cloud_storage_file_share`: the snapshots of the file storage.
+  - `ovh_cloud_instance_snapshot`: the volume snapshots made for the instance snapshot.
+  - `ovh_cloud_loadbalancer_pool`: the L7 policies that redirect to the pool.
+  - `ovh_cloud_network_private_vrack` and `ovh_cloud_network_private_vrack_subnet`: the load balancer members and the interfaces on the subnets. The instances, gateways and VPN gateways are detached and kept.
+
+  or to detach and keep:
+  - `ovh_cloud_gateway`: the floating IPs that need the gateway.
+  - `ovh_cloud_key_manager_secret`: the listeners that use the secret as a TLS certificate and the key manager containers that hold it.
+  - `ovh_cloud_key_manager_container`: the listeners that use the container as a TLS certificate.
+- **Some destroys always fail while the resource is used.** Delete first the autobackups of an instance, the file storages of a share network, and the load balancers, share networks and private endpoints on a subnet.
 
 ## Before you start
 

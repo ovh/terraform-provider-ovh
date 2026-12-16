@@ -188,11 +188,15 @@ func (r *cloudStorageFileShareResource) Schema(ctx context.Context, req resource
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"force_destroy": cloudForceDestroyAttribute("deletes the snapshots of the file storage"),
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "File share ID",
 				MarkdownDescription: "File share ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -495,22 +499,24 @@ func (r *cloudStorageFileShareResource) Update(ctx context.Context, req resource
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/storage/file/share/" + url.PathEscape(data.Id.ValueString())
 
 	var responseData CloudStorageFileShareAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, data.ForceDestroy, updatePayload, data.ToUpdate(ctx, data.Checksum.ValueString())) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for file share to be READY
-	_, err := r.waitForFileShareReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for file storage share to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for file share to be READY
+		_, err := r.waitForFileShareReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for file storage share to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -537,7 +543,7 @@ func (r *cloudStorageFileShareResource) Delete(ctx context.Context, req resource
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/storage/file/share/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

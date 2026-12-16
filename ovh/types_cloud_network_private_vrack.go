@@ -20,6 +20,9 @@ type CloudNetworkPrivateVrackModel struct {
 	Description ovhtypes.TfStringValue `tfsdk:"description"`
 	VlanId      ovhtypes.TfInt64Value  `tfsdk:"vlan_id"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	// Computed
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`

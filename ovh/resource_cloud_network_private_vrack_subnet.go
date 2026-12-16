@@ -99,6 +99,7 @@ func (r *cloudNetworkPrivateSubnetResource) Create(ctx context.Context, req reso
 	// the request-side model so the ID is tracked even if the wait below fails.
 	responseData.ServiceName = data.ServiceName
 	responseData.NetworkId = data.NetworkId
+	responseData.ForceDestroy = data.ForceDestroy
 	responseData.alignEmptyHostRoutes(ctx)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
 	if resp.Diagnostics.HasError() {
@@ -125,6 +126,7 @@ func (r *cloudNetworkPrivateSubnetResource) Create(ctx context.Context, req reso
 
 	finalData.ServiceName = data.ServiceName
 	finalData.NetworkId = data.NetworkId
+	finalData.ForceDestroy = data.ForceDestroy
 	finalData.alignEmptyHostRoutes(ctx)
 
 	// Save data into Terraform state
@@ -159,6 +161,7 @@ func (r *cloudNetworkPrivateSubnetResource) Read(ctx context.Context, req resour
 	// what surfaces drift.
 	responseData.ServiceName = data.ServiceName
 	responseData.NetworkId = data.NetworkId
+	responseData.ForceDestroy = data.ForceDestroy
 	responseData.alignEmptyHostRoutes(ctx)
 
 	// Save updated data into Terraform state
@@ -186,18 +189,20 @@ func (r *cloudNetworkPrivateSubnetResource) Update(ctx context.Context, req reso
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(state.ServiceName.ValueString()) + "/network/" + url.PathEscape(state.NetworkId.ValueString()) + "/subnet/" + url.PathEscape(state.Id.ValueString())
 
-	if err := r.config.OVHClient.Put(endpoint, planData.ToUpdate(), nil); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, state.ForceDestroy, planData.ToUpdate(), state.ToUpdate()) {
+		if err := r.config.OVHClient.Put(endpoint, planData.ToUpdate(), nil); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for the subnet to be READY after the update.
-	if err := helpers.WaitForAPIv2ResourceStatusReady(ctx, r.config.OVHClient, endpoint); err != nil {
-		resp.Diagnostics.AddError("Error waiting for subnet to be ready after update", err.Error())
-		return
+		// Wait for the subnet to be READY after the update.
+		if err := helpers.WaitForAPIv2ResourceStatusReady(ctx, r.config.OVHClient, endpoint); err != nil {
+			resp.Diagnostics.AddError("Error waiting for subnet to be ready after update", err.Error())
+			return
+		}
 	}
 
 	// Read the final, post-recover state.
@@ -212,6 +217,7 @@ func (r *cloudNetworkPrivateSubnetResource) Update(ctx context.Context, req reso
 
 	finalData.ServiceName = state.ServiceName
 	finalData.NetworkId = state.NetworkId
+	finalData.ForceDestroy = planData.ForceDestroy
 	finalData.alignEmptyHostRoutes(ctx)
 
 	// Save updated data into Terraform state
@@ -229,7 +235,7 @@ func (r *cloudNetworkPrivateSubnetResource) Delete(ctx context.Context, req reso
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/network/" + url.PathEscape(data.NetworkId.ValueString()) + "/subnet/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}
@@ -499,6 +505,7 @@ func CloudNetworkPrivateSubnetResourceSchema(ctx context.Context) schema.Schema 
 			Description:         "Ongoing asynchronous tasks related to the subnet",
 			MarkdownDescription: "Ongoing asynchronous tasks related to the subnet",
 		},
+		"force_destroy": cloudForceDestroyAttribute("deletes the load balancer members and the interfaces on the subnet"),
 		"id": schema.StringAttribute{
 			CustomType:          ovhtypes.TfStringType{},
 			Computed:            true,
@@ -707,6 +714,9 @@ type CloudNetworkPrivateSubnetModel struct {
 	Region           ovhtypes.TfStringValue                                     `tfsdk:"region" json:"-"`
 	AvailabilityZone ovhtypes.TfStringValue                                     `tfsdk:"availability_zone" json:"-"`
 	Name             ovhtypes.TfStringValue                                     `tfsdk:"name" json:"-"`
+
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy" json:"-"`
 }
 
 func (v *CloudNetworkPrivateSubnetModel) MergeWith(other *CloudNetworkPrivateSubnetModel) {

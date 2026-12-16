@@ -6,6 +6,8 @@ subcategory: "Instances"
 
 Creates an on-demand snapshot of an instance in a public cloud project.
 
+~> By default, a destroy or a replacement of the snapshot fails while volume snapshots were made for it, which is the case when the instance had volumes attached. With `force_destroy = true`, these volume snapshots are deleted with it, even when they are not managed by this configuration. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```terraform
@@ -25,8 +27,9 @@ The following arguments are supported:
 * `region` - (Required) Region where the snapshot will be created. Changing this value recreates the resource.
 * `instance_id` - (Required) ID of the instance to snapshot. Changing this value recreates the resource.
 * `name` - (Required) Snapshot name. Changing this value recreates the resource.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the volume snapshots made for the instance snapshot. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
--> All attributes are immutable: the resource does not support in-place updates, any change requires replacement.
+-> Only `force_destroy` can be changed in place: any other change requires replacement.
 
 ## Attributes Reference
 

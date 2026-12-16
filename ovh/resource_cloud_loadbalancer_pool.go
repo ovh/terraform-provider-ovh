@@ -207,11 +207,15 @@ func (r *cloudLoadbalancerPoolResource) Schema(ctx context.Context, req resource
 					},
 				},
 			},
+			"force_destroy": cloudForceDestroyAttribute("deletes the L7 policies that redirect to the pool"),
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Pool ID",
 				MarkdownDescription: "Pool ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -398,7 +402,7 @@ func (r *cloudLoadbalancerPoolResource) poolEndpointWithId(serviceName, loadbala
 }
 
 func (r *cloudLoadbalancerPoolResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var data CloudLoadbalancerPoolModel
+	var data CloudLoadbalancerPoolResourceModel
 
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -448,7 +452,7 @@ func (r *cloudLoadbalancerPoolResource) Create(ctx context.Context, req resource
 }
 
 func (r *cloudLoadbalancerPoolResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
-	var data CloudLoadbalancerPoolModel
+	var data CloudLoadbalancerPoolResourceModel
 
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -476,7 +480,7 @@ func (r *cloudLoadbalancerPoolResource) Read(ctx context.Context, req resource.R
 }
 
 func (r *cloudLoadbalancerPoolResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var data, planData CloudLoadbalancerPoolModel
+	var data, planData CloudLoadbalancerPoolResourceModel
 
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &planData)...)
 	if resp.Diagnostics.HasError() {
@@ -493,22 +497,24 @@ func (r *cloudLoadbalancerPoolResource) Update(ctx context.Context, req resource
 	endpoint := r.poolEndpointWithId(data.ServiceName.ValueString(), data.LoadbalancerId.ValueString(), data.Id.ValueString())
 
 	var responseData CloudLoadbalancerPoolAPIResponse
-	if err := cloudLoadbalancerPut(ctx, r.config.OVHClient, endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, data.ForceDestroy, updatePayload, data.ToUpdate(data.Checksum.ValueString())) {
+		if err := cloudLoadbalancerPut(ctx, r.config.OVHClient, endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for pool to be READY
-	_, err := r.waitForPoolReady(ctx, data.ServiceName.ValueString(), data.LoadbalancerId.ValueString(), data.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for pool to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for pool to be READY
+		_, err := r.waitForPoolReady(ctx, data.ServiceName.ValueString(), data.LoadbalancerId.ValueString(), data.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for pool to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -526,7 +532,7 @@ func (r *cloudLoadbalancerPoolResource) Update(ctx context.Context, req resource
 }
 
 func (r *cloudLoadbalancerPoolResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var data CloudLoadbalancerPoolModel
+	var data CloudLoadbalancerPoolResourceModel
 
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
@@ -535,7 +541,7 @@ func (r *cloudLoadbalancerPoolResource) Delete(ctx context.Context, req resource
 
 	endpoint := r.poolEndpointWithId(data.ServiceName.ValueString(), data.LoadbalancerId.ValueString(), data.Id.ValueString())
 
-	if err := cloudLoadbalancerDelete(ctx, r.config.OVHClient, endpoint, nil); err != nil {
+	if err := cloudLoadbalancerDelete(ctx, r.config.OVHClient, endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

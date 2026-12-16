@@ -95,11 +95,15 @@ func (r *cloudInstanceSnapshotResource) Schema(ctx context.Context, req resource
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			"force_destroy": cloudForceDestroyAttribute("deletes the volume snapshots made for the instance snapshot"),
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Snapshot ID",
 				MarkdownDescription: "Snapshot ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -286,11 +290,28 @@ func (r *cloudInstanceSnapshotResource) Read(ctx context.Context, req resource.R
 }
 
 func (r *cloudInstanceSnapshotResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// All attributes are immutable (RequiresReplace); the API exposes no update endpoint.
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		"ovh_cloud_instance_snapshot does not support in-place updates; all attributes require replacement.",
-	)
+	// Only force_destroy can change in place, and the API exposes no update endpoint: refresh and store it.
+	var planData CloudInstanceSnapshotModel
+
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &planData)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	endpoint := "/v2/publicCloud/project/" + url.PathEscape(planData.ServiceName.ValueString()) + "/compute/snapshot/" + url.PathEscape(planData.Id.ValueString())
+
+	var responseData CloudInstanceSnapshotAPIResponse
+	if err := r.config.OVHClient.Get(endpoint, &responseData); err != nil {
+		resp.Diagnostics.AddError(
+			fmt.Sprintf("Error calling Get %s", endpoint),
+			err.Error(),
+		)
+		return
+	}
+
+	planData.MergeWith(ctx, &responseData)
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &planData)...)
 }
 
 func (r *cloudInstanceSnapshotResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -303,7 +324,7 @@ func (r *cloudInstanceSnapshotResource) Delete(ctx context.Context, req resource
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/compute/snapshot/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

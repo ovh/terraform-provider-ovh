@@ -20,6 +20,9 @@ type CloudStorageBlockVolumeModel struct {
 	Encryption       types.Object           `tfsdk:"encryption"`
 	CreateFrom       types.Object           `tfsdk:"create_from"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
 	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`

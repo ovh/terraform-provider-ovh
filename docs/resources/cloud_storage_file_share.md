@@ -6,6 +6,8 @@ subcategory : "File Storage"
 
 Creates a file storage share (NFS) in a public cloud project.
 
+~> By default, a destroy or a replacement of the file storage fails while it has snapshots. With `force_destroy = true`, its snapshots are deleted with it, even when they are not managed by this configuration. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```terraform
@@ -65,6 +67,7 @@ The following arguments are supported:
 * `description` - (Optional) File share description.
 * `create_from` - (Optional) Source to create the file share from. **Changing this value recreates the resource.**
   * `snapshot_id` - (Required) Identifier of an `available` file share snapshot of the same project and region.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the snapshots of the file storage. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 
