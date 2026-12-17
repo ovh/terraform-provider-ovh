@@ -23,7 +23,7 @@ const testMKSResponse = `{
   "resourceStatus": "READY",
   "targetSpec": {
     "name": "my-cluster", "version": "1.34", "region": "GRA11", "plan": "FREE",
-    "apiServer": {"access": {"authorizedIps": {"rules": [{"cidr": "0.0.0.0/0"}]}}, "admissionPlugins": {"AlwaysPullImages": {"enabled": true}}},
+    "apiServer": {"access": {"authorizedIps": {"rules": []}}, "admissionPlugins": {"AlwaysPullImages": {"enabled": true}}},
     "autoUpgrade": {"patch": {"enabled": true}},
     "cni": {"type": "CANAL", "canal": {"kubeProxy": {"mode": "IPVS", "ipvs": {"scheduler": "ROUND_ROBIN", "syncPeriod": "PT60S"}}}},
     "network": {"type": "VRACK", "vrack": {"privateNetworkId": "n1", "subnetId": "s1", "defaultEgress": {"type": "NODE_PUBLIC_INTERFACE"}}}
@@ -157,6 +157,39 @@ func TestCloudManagedKubernetes_loadBalancerSubnetUpdatePayload(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The API reports an unrestricted API server as an empty allowlist: it must read back as an empty
+// list, not null, so a declared `rules = []` plans no change, and be sent back as [] to clear it.
+func TestCloudManagedKubernetes_emptyAuthorizedIps(t *testing.T) {
+	ctx := context.Background()
+	var response CloudManagedKubernetesAPIResponse
+	if err := json.Unmarshal([]byte(`{"targetSpec": {"apiServer": {"access": {"authorizedIps": {"rules": []}}}}}`), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	var diags diag.Diagnostics
+	data := CloudManagedKubernetesModel{ApiServer: types.ObjectUnknown(managedKubernetesAttrTypes()["api_server"])}
+	data.MergeWith(ctx, &response, &diags)
+	if diags.HasError() {
+		t.Fatalf("merge: %v", diags)
+	}
+
+	apiServer := objectAs[MKSApiServer](ctx, data.ApiServer, &diags)
+	if apiServer == nil || apiServer.Access == nil || apiServer.Access.AuthorizedIps == nil {
+		t.Fatalf("the allowlist returned by the API must be read, got %s", data.ApiServer)
+	}
+	if rules := apiServer.Access.AuthorizedIps.Rules; rules == nil || len(rules) != 0 {
+		t.Errorf("an empty allowlist must read as an empty list, got %v", rules)
+	}
+
+	payload, err := json.Marshal(data.ToUpdate(ctx, "abc", &diags))
+	if err != nil || diags.HasError() {
+		t.Fatalf("update payload: %v %v", err, diags)
+	}
+	if !strings.Contains(string(payload), `"authorizedIps":{"rules":[]}`) {
+		t.Errorf("update payload must send the empty allowlist: %s", payload)
 	}
 }
 
