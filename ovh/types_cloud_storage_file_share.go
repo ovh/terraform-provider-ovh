@@ -25,6 +25,9 @@ type CloudStorageFileShareModel struct {
 	Size        types.Int64            `tfsdk:"size"`
 	Description ovhtypes.TfStringValue `tfsdk:"description"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
 	CreatedAt      ovhtypes.TfStringValue `tfsdk:"created_at"`

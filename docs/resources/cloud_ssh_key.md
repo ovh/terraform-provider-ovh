@@ -8,6 +8,8 @@ subcategory : "Cloud Project"
 
 ~> SSH keys are **immutable** — both `name` and `public_key` force resource replacement if changed.
 
+~> Destroying the resource deletes every key of that name in every region of the project, whatever its public key and however it was created. Terraform waits until the key is gone before it reports the destroy done.
+
 ## Example Usage
 
 ```terraform

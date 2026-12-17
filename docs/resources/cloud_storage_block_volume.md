@@ -6,6 +6,8 @@ subcategory: "Block Storage"
 
 Creates a block storage volume in a public cloud project.
 
+~> By default, a destroy or a replacement of the volume fails while it has snapshots. With `force_destroy = true`, its snapshots are deleted with it, even when they are not managed by this configuration. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```terraform
@@ -72,6 +74,7 @@ The following arguments are supported:
   * `backup_id` - (Optional) Identifier of a backup to restore the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.
   * `snapshot_id` - (Optional) Identifier of a snapshot to create the volume from. `size` and `volume_type` default to the source values, and `encryption` follows the source.
   * `image_id` - (Optional) UUID of a Glance image to create the volume from. The resulting volume will be bootable. `volume_type` and `size` are required.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the snapshots of the volume. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

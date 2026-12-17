@@ -6,6 +6,8 @@ subcategory : "Load Balancer"
 
 Creates a pool in a public cloud load balancer. A pool is attached to a listener through the listener's `default_pool_id`, or targeted by an L7 policy with the `REDIRECT_TO_POOL` action.
 
+~> By default, a destroy or a replacement of the pool fails while an L7 policy redirects to it. With `force_destroy = true`, these L7 policies are deleted with it, even when they are not managed by this configuration. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ### Basic Pool
@@ -81,6 +83,7 @@ The following arguments are supported:
   * `http_version` - (Optional) HTTP version for health checks (`1.0` or `1.1`).
   * `expected_codes` - (Optional) Expected HTTP response codes (e.g. `200`, `200-202`).
   * `domain_name` - (Optional) Domain name for health check requests.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the L7 policies that redirect to the pool. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

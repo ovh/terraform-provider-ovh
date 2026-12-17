@@ -34,6 +34,12 @@ type CloudLoadbalancerPoolModel struct {
 	CurrentState   types.Object           `tfsdk:"current_state"`
 }
 
+// CloudLoadbalancerPoolResourceModel adds what only the resource has: the data source shares CloudLoadbalancerPoolModel.
+type CloudLoadbalancerPoolResourceModel struct {
+	CloudLoadbalancerPoolModel
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+}
+
 // API Response types
 
 type CloudLoadbalancerPoolAPISessionPersistence struct {

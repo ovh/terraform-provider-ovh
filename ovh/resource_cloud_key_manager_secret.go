@@ -181,12 +181,17 @@ func (r *cloudKeyManagerSecretResource) Schema(ctx context.Context, req resource
 				MarkdownDescription: "Key-value metadata for the secret. This is the only mutable field on a secret.",
 			},
 
+			"force_destroy": cloudForceDestroyAttribute("removes the secret from the load balancer listeners and the key manager containers that use it"),
+
 			// Computed
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Secret ID",
 				MarkdownDescription: "Secret ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -399,22 +404,24 @@ func (r *cloudKeyManagerSecretResource) Update(ctx context.Context, req resource
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(plan.ServiceName.ValueString()) + "/keyManager/secret/" + url.PathEscape(plan.Id.ValueString())
 
 	var responseData CloudKeyManagerSecretAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(plan.ForceDestroy, state.ForceDestroy, updatePayload, state.ToUpdate(ctx)) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for secret to be READY after update
-	_, err := r.waitForReady(ctx, plan.ServiceName.ValueString(), plan.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for KMS secret to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for secret to be READY after update
+		_, err := r.waitForReady(ctx, plan.ServiceName.ValueString(), plan.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for KMS secret to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -441,7 +448,7 @@ func (r *cloudKeyManagerSecretResource) Delete(ctx context.Context, req resource
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/keyManager/secret/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

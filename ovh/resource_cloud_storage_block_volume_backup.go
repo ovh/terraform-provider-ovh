@@ -103,11 +103,15 @@ func (r *cloudStorageBlockVolumeBackupResource) Schema(ctx context.Context, req 
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			"force_destroy": cloudForceDestroyAttribute("deletes the incremental backups made on top of the backup"),
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Backup ID",
 				MarkdownDescription: "Backup ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -303,22 +307,24 @@ func (r *cloudStorageBlockVolumeBackupResource) Update(ctx context.Context, req 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/storage/block/backup/" + url.PathEscape(data.Id.ValueString())
 
 	var responseData CloudStorageBlockVolumeBackupAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, data.ForceDestroy, updatePayload, data.ToUpdate(data.Checksum.ValueString())) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for backup to be READY
-	_, err := r.waitForBackupReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for block storage backup to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for backup to be READY
+		_, err := r.waitForBackupReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for block storage backup to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -345,7 +351,7 @@ func (r *cloudStorageBlockVolumeBackupResource) Delete(ctx context.Context, req 
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/storage/block/backup/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

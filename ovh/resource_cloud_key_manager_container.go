@@ -128,12 +128,17 @@ func (r *cloudKeyManagerContainerResource) Schema(ctx context.Context, req resou
 				},
 			},
 
+			"force_destroy": cloudForceDestroyAttribute("removes the container from the load balancer listeners that use it"),
+
 			// Computed
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Container ID",
 				MarkdownDescription: "Container ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -343,22 +348,24 @@ func (r *cloudKeyManagerContainerResource) Update(ctx context.Context, req resou
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(plan.ServiceName.ValueString()) + "/keyManager/container/" + url.PathEscape(plan.Id.ValueString())
 
 	var responseData CloudKeyManagerContainerAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(plan.ForceDestroy, state.ForceDestroy, updatePayload, state.ToUpdate(ctx)) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for container to be READY after update
-	_, err := r.waitForReady(ctx, plan.ServiceName.ValueString(), plan.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for KMS container to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for container to be READY after update
+		_, err := r.waitForReady(ctx, plan.ServiceName.ValueString(), plan.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for KMS container to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -385,7 +392,7 @@ func (r *cloudKeyManagerContainerResource) Delete(ctx context.Context, req resou
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/keyManager/container/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

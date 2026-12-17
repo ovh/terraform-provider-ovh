@@ -6,6 +6,8 @@ subcategory : "Gateway"
 
 Creates a gateway in a public cloud project.
 
+~> By default, a destroy or a replacement of the gateway fails while a floating IP needs it. With `force_destroy = true`, these floating IPs are detached, even when they are not managed by this configuration, and they are kept. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```terraform
@@ -50,6 +52,7 @@ The following arguments are supported:
   * `enabled` - (Required) Whether the external gateway is enabled.
   * `model` - (Optional) External gateway sizing model (`S`, `M`, `L`, `XL`, `2XL`, `3XL`). Required when `enabled` is true.
 * `subnet_ids` - (Optional) List of subnet IDs to attach as router interfaces.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also detaches the floating IPs that need the gateway. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

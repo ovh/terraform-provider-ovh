@@ -24,6 +24,9 @@ type CloudGatewayModel struct {
 	ExternalGateway types.Object                                       `tfsdk:"external_gateway"`
 	SubnetIds       ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"subnet_ids"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	// Computed
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`

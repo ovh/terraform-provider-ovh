@@ -107,11 +107,16 @@ func (r *cloudNetworkPrivateVrackResource) Schema(ctx context.Context, req resou
 				},
 			},
 
+			"force_destroy": cloudForceDestroyAttribute("deletes the load balancer members and the interfaces on the subnets of the network"),
+
 			// Computed attributes
 			"id": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
 				Computed:    true,
 				Description: "Network ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:  ovhtypes.TfStringType{},
@@ -290,22 +295,24 @@ func (r *cloudNetworkPrivateVrackResource) Update(ctx context.Context, req resou
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/network/" + url.PathEscape(data.Id.ValueString())
 
 	var responseData CloudNetworkAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, data.ForceDestroy, updatePayload, data.ToUpdate(data.Checksum.ValueString())) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for network to be READY
-	_, err := r.waitForReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for network to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for network to be READY
+		_, err := r.waitForReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for network to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read the final state
@@ -332,7 +339,7 @@ func (r *cloudNetworkPrivateVrackResource) Delete(ctx context.Context, req resou
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/network/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

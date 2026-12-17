@@ -126,11 +126,15 @@ func (r *cloudGatewayResource) Schema(ctx context.Context, req resource.SchemaRe
 				Description:         "List of subnet IDs to attach as router interfaces",
 				MarkdownDescription: "List of subnet IDs to attach as router interfaces",
 			},
+			"force_destroy": cloudForceDestroyAttribute("detaches the floating IPs that need the gateway"),
 			"id": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
 				Computed:            true,
 				Description:         "Gateway ID",
 				MarkdownDescription: "Gateway ID",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"checksum": schema.StringAttribute{
 				CustomType:          ovhtypes.TfStringType{},
@@ -349,22 +353,24 @@ func (r *cloudGatewayResource) Update(ctx context.Context, req resource.UpdateRe
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/gateway/" + url.PathEscape(data.Id.ValueString())
 
 	var responseData CloudGatewayAPIResponse
-	if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
-		resp.Diagnostics.AddError(
-			fmt.Sprintf("Error calling Put %s", endpoint),
-			err.Error(),
-		)
-		return
-	}
+	if !onlyForceDestroyChanged(planData.ForceDestroy, data.ForceDestroy, updatePayload, data.ToUpdate(data.Checksum.ValueString())) {
+		if err := r.config.OVHClient.Put(endpoint, updatePayload, &responseData); err != nil {
+			resp.Diagnostics.AddError(
+				fmt.Sprintf("Error calling Put %s", endpoint),
+				err.Error(),
+			)
+			return
+		}
 
-	// Wait for gateway to be READY
-	_, err := r.waitForGatewayReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error waiting for gateway to be ready after update",
-			err.Error(),
-		)
-		return
+		// Wait for gateway to be READY
+		_, err := r.waitForGatewayReady(ctx, data.ServiceName.ValueString(), data.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError(
+				"Error waiting for gateway to be ready after update",
+				err.Error(),
+			)
+			return
+		}
 	}
 
 	// Read final state
@@ -391,7 +397,7 @@ func (r *cloudGatewayResource) Delete(ctx context.Context, req resource.DeleteRe
 
 	endpoint := "/v2/publicCloud/project/" + url.PathEscape(data.ServiceName.ValueString()) + "/gateway/" + url.PathEscape(data.Id.ValueString())
 
-	if err := r.config.OVHClient.Delete(endpoint, nil); err != nil {
+	if err := r.config.OVHClient.Delete(endpoint+cloudForceDestroyQuery(data.ForceDestroy), nil); err != nil {
 		if errOvh, ok := err.(*ovh.APIError); ok && errOvh.Code == 404 {
 			return
 		}

@@ -6,6 +6,8 @@ subcategory: "Block Storage"
 
 Creates a block storage volume backup in a public cloud project.
 
+~> By default, a destroy or a replacement of the backup fails while incremental backups are made on top of it. With `force_destroy = true`, these incremental backups are deleted with it, even when they are not managed by this configuration. Apply the change before the destroy or the replacement: the value in the state is the one used.
+
 ## Example Usage
 
 ```hcl
@@ -43,6 +45,7 @@ The following arguments are supported:
 * `description` - (Optional) A description for the backup.
 * `region` - (Required) The region where the backup will be created. Changing this value recreates the resource.
 * `volume_id` - (Required) The ID of the volume to back up. Changing this value recreates the resource.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also deletes the incremental backups made on top of the backup. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 

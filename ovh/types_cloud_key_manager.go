@@ -31,6 +31,9 @@ type CloudKeyManagerSecretModel struct {
 	Expiration         ovhtypes.TfStringValue `tfsdk:"expiration"`
 	Metadata           types.Map              `tfsdk:"metadata"`
 
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
+
 	// Computed
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`
 	Checksum       ovhtypes.TfStringValue `tfsdk:"checksum"`
@@ -324,6 +327,9 @@ type CloudKeyManagerContainerModel struct {
 
 	// Optional
 	SecretRefs types.List `tfsdk:"secret_refs"`
+
+	// Provider only: the API does not know it.
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
 
 	// Computed
 	Id             ovhtypes.TfStringValue `tfsdk:"id"`

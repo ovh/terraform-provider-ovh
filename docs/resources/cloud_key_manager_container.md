@@ -6,6 +6,8 @@ subcategory : "Key Manager"
 
 Creates a container in the Barbican Key Manager service for a public cloud project. Containers hold references to secrets and are typically used to group related secrets such as TLS certificates.
 
+~> By default, a destroy or a replacement of the container fails while a load balancer listener uses it as a TLS certificate. With `force_destroy = true`, it is removed from these listeners, even when they are not managed by this configuration, and they are kept. Apply the change before the destroy or the replacement: the value in the state is the one used. In both cases, it fails when the container is the last certificate of a listener.
+
 ## Example Usage
 
 Create a certificate container referencing a certificate and a private key secret:
@@ -56,6 +58,7 @@ The following arguments are supported:
 * `secret_refs` - (Optional) List of secret references in the container. Each element supports:
   * `name` - (Required) Name of the secret reference (e.g., `certificate`, `private_key`, `public_key`).
   * `secret_id` - (Required) ID of the referenced secret.
+* `force_destroy` - (Optional) Whether a destroy or a replacement of the resource also removes the container from the load balancer listeners that use it. When unset or `false`, the destroy fails while they exist. It is not sent to the API on create and update, and must be applied before the destroy to take effect.
 
 ## Attributes Reference
 
