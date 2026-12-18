@@ -380,11 +380,15 @@ In order to run the Acceptance Tests for development, the following environment 
 
 * `OVH_DBAAS_LOGS_SERVICE_TEST` - The name of your Dbaas logs service.
 
+* `OVH_VAC_RESOURCE`, `OVH_VAC_PROFILE`, `OVH_VAC_PREFIX` - The ID of your VAC resource, a VAC profile offering the `LOW`, `MEDIUM` and `HIGH` sensitivities, and a comma-separated list of CIDRs that no other policy protects, to test the network_defense_vac data sources and the network_defense_vac_policy resource. The tests create and delete a policy on these CIDRs. Give at least two CIDRs, in network form (`192.0.2.0/24`), to cover the API returning targets in another order.
+
 * `OVH_DBAAS_LOGS_LOGSTASH_VERSION_TEST` - The name of your Dbaas logs Logstash version.
 
 * `OVH_TESTACC_ORDER_VRACK` - set this variable to "yes" will order vracks.
 
 * `OVH_TESTACC_ORDER_VRACKSERVICES` - set this variable to "yes" will order and test Vrack Services.
+
+* `OVH_TESTACC_ORDER_VAC` - set this variable to "yes" will order, rename and terminate a VAC resource. Termination goes through the confirmation email.
 
 * `OVH_TESTACC_VRACK_SERVICES_ID_TEST` - The ID of your vRack Service.
 
