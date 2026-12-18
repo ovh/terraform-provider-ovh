@@ -2,13 +2,59 @@ package ovh
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
 )
+
+// A terminated VAC either leaves the v2 route (404) or stays listed in /services
+// with a resource state other than "active".
+func testAccCheckNetworkDefenseVacResourceDestroy(s *terraform.State) error {
+	if err := testAccCheckNetworkDefenseVacPolicyDestroy(s); err != nil {
+		return err
+	}
+
+	for _, rs := range s.RootModule().Resources {
+		if rs.Type != "ovh_network_defense_vac_resource" {
+			continue
+		}
+
+		err := testAccOVHClient.Get("/v2/networkDefense/vac/resource/"+url.PathEscape(rs.Primary.ID), nil)
+		if helpers.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("error checking VAC %s was destroyed: %w", rs.Primary.ID, err)
+		}
+
+		var serviceIds []int
+		if err := testAccOVHClient.Get("/services?resourceName="+url.QueryEscape(rs.Primary.ID), &serviceIds); err != nil {
+			return fmt.Errorf("error listing services of VAC %s: %w", rs.Primary.ID, err)
+		}
+		for _, id := range serviceIds {
+			var service struct {
+				Resource struct {
+					State string `json:"state"`
+				} `json:"resource"`
+			}
+			if err := testAccOVHClient.Get(fmt.Sprintf("/services/%d", id), &service); err != nil {
+				if helpers.IsNotFound(err) {
+					continue
+				}
+				return fmt.Errorf("error getting service %d of VAC %s: %w", id, rs.Primary.ID, err)
+			}
+			if service.Resource.State == "active" {
+				return fmt.Errorf("VAC %s is still active (service %d)", rs.Primary.ID, id)
+			}
+		}
+	}
+	return nil
+}
 
 // The policy runs on the ordered VAC, so the test needs no existing VAC.
 func testAccNetworkDefenseVacResourceConfig(name string) string {
@@ -34,8 +80,7 @@ resource "ovh_network_defense_vac_policy" "policy" {
     profile_id  = "%s"
     sensitivity = "MEDIUM"
     targets = [
-      { prefix = { cidr = "%s" } }
-    ]
+%s    ]
   }
 }
 
@@ -51,7 +96,7 @@ data "ovh_network_defense_vac_policy" "policy" {
   resource_name = ovh_network_defense_vac_policy.policy.resource_name
   policy_id     = ovh_network_defense_vac_policy.policy.id
 }
-`, name, os.Getenv("OVH_VAC_PROFILE"), os.Getenv("OVH_VAC_PREFIX"))
+`, name, os.Getenv("OVH_VAC_PROFILE"), testAccVacTargetsHCL())
 }
 
 func TestAccResourceNetworkDefenseVacResource_basic(t *testing.T) {
@@ -61,6 +106,7 @@ func TestAccResourceNetworkDefenseVacResource_basic(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheckOrderNetworkDefenseVac(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckNetworkDefenseVacResourceDestroy,
 		Steps: []resource.TestStep{
 			{
 				Config: testAccNetworkDefenseVacResourceConfig("testacc-vac"),
@@ -74,7 +120,7 @@ func TestAccResourceNetworkDefenseVacResource_basic(t *testing.T) {
 					resource.TestCheckResourceAttrSet("data.ovh_network_defense_vac_profile.profile", "name"),
 					resource.TestCheckResourceAttr(policy, "resource_status", "READY"),
 					resource.TestCheckResourceAttr(policy, "current_state.sensitivity", "MEDIUM"),
-					resource.TestCheckResourceAttr(policy, "current_state.targets.0.prefix.cidr", os.Getenv("OVH_VAC_PREFIX")),
+					testAccCheckVacPolicyTargets(policy),
 					resource.TestCheckResourceAttrPair("data.ovh_network_defense_vac_policy.policy", "id", policy, "id"),
 				),
 			},

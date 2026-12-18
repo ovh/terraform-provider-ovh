@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func init() {
 }
 
 // testSweepNetworkDefenseVacPolicy deletes the policies an aborted acceptance run
-// left on OVH_VAC_RESOURCE. A leftover policy keeps OVH_VAC_PREFIX, so the next run gets a 409.
+// left on OVH_VAC_RESOURCE. A leftover policy keeps the OVH_VAC_PREFIX CIDRs, so the next run gets a 409.
 func testSweepNetworkDefenseVacPolicy(region string) error {
 	client, err := sharedClientForRegion(region)
 	if err != nil {
@@ -55,13 +56,69 @@ func testSweepNetworkDefenseVacPolicy(region string) error {
 		if err := client.Delete(policyEndpoint, nil); err != nil {
 			return fmt.Errorf("error deleting VAC policy %s: %s", p.Id, err)
 		}
-		// The policy holds OVH_VAC_PREFIX until the async deletion ends.
+		// The policy holds the OVH_VAC_PREFIX CIDRs until the async deletion ends.
 		if err := helpers.WaitForAPIv2ResourceDeleted(context.Background(), client, policyEndpoint); err != nil {
 			return fmt.Errorf("error waiting for VAC policy %s deletion: %s", p.Id, err)
 		}
 	}
 
 	return nil
+}
+
+func testAccCheckNetworkDefenseVacPolicyDestroy(s *terraform.State) error {
+	for _, rs := range s.RootModule().Resources {
+		if rs.Type != "ovh_network_defense_vac_policy" {
+			continue
+		}
+
+		endpoint := "/v2/networkDefense/vac/resource/" + url.PathEscape(rs.Primary.Attributes["resource_name"]) + "/policy/" + url.PathEscape(rs.Primary.ID)
+		err := testAccOVHClient.Get(endpoint, nil)
+		if err == nil {
+			return fmt.Errorf("VAC policy %s still exists", rs.Primary.ID)
+		}
+		if !helpers.IsNotFound(err) {
+			return fmt.Errorf("error checking VAC policy %s was destroyed: %w", rs.Primary.ID, err)
+		}
+	}
+	return nil
+}
+
+// testAccVacPrefixes reads OVH_VAC_PREFIX as a comma-separated list. With 2+ CIDRs the tests
+// cover the API returning targets in another order than the config. The list is sorted because
+// an import sorts targets by CIDR, so ImportStateVerify then matches the config order.
+func testAccVacPrefixes() []string {
+	var prefixes []string
+	for _, p := range strings.Split(os.Getenv("OVH_VAC_PREFIX"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			prefixes = append(prefixes, p)
+		}
+	}
+	slices.Sort(prefixes)
+	return prefixes
+}
+
+func testAccVacTargetsHCL() string {
+	var b strings.Builder
+	for _, p := range testAccVacPrefixes() {
+		fmt.Fprintf(&b, "      { prefix = { cidr = %q } },\n", p)
+	}
+	return b.String()
+}
+
+// target_spec keeps the config order. current_state keeps the API order, so it is checked as a set.
+func testAccCheckVacPolicyTargets(res string) resource.TestCheckFunc {
+	prefixes := testAccVacPrefixes()
+	checks := []resource.TestCheckFunc{
+		resource.TestCheckResourceAttr(res, "target_spec.targets.#", fmt.Sprint(len(prefixes))),
+		resource.TestCheckResourceAttr(res, "current_state.targets.#", fmt.Sprint(len(prefixes))),
+	}
+	for i, p := range prefixes {
+		checks = append(checks,
+			resource.TestCheckResourceAttr(res, fmt.Sprintf("target_spec.targets.%d.prefix.cidr", i), p),
+			resource.TestCheckTypeSetElemNestedAttrs(res, "current_state.targets.*", map[string]string{"prefix.cidr": p}),
+		)
+	}
+	return resource.ComposeTestCheckFunc(checks...)
 }
 
 func testAccNetworkDefenseVacPolicyConfig(name, sensitivity string, enabled bool) string {
@@ -74,8 +131,7 @@ resource "ovh_network_defense_vac_policy" "policy" {
     profile_id  = "%s"
     sensitivity = "%s"
     targets = [
-      { prefix = { cidr = "%s" } }
-    ]
+%s    ]
   }
 }
 
@@ -83,7 +139,7 @@ data "ovh_network_defense_vac_policy" "policy" {
   resource_name = ovh_network_defense_vac_policy.policy.resource_name
   policy_id     = ovh_network_defense_vac_policy.policy.id
 }
-`, os.Getenv("OVH_VAC_RESOURCE"), name, enabled, os.Getenv("OVH_VAC_PROFILE"), sensitivity, os.Getenv("OVH_VAC_PREFIX"))
+`, os.Getenv("OVH_VAC_RESOURCE"), name, enabled, os.Getenv("OVH_VAC_PROFILE"), sensitivity, testAccVacTargetsHCL())
 }
 
 func TestAccResourceNetworkDefenseVacPolicy_basic(t *testing.T) {
@@ -94,6 +150,7 @@ func TestAccResourceNetworkDefenseVacPolicy_basic(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheckNetworkDefenseVac(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckNetworkDefenseVacPolicyDestroy,
 		Steps: []resource.TestStep{
 			// The update step switches MEDIUM to HIGH, so fail before creating anything
 			// if OVH_VAC_PROFILE does not offer every sensitivity.
@@ -116,7 +173,7 @@ data "ovh_network_defense_vac_profile" "profile" {
 					resource.TestCheckResourceAttr(res, "resource_status", "READY"),
 					resource.TestCheckResourceAttr(res, "current_state.name", name),
 					resource.TestCheckResourceAttr(res, "current_state.sensitivity", "MEDIUM"),
-					resource.TestCheckResourceAttr(res, "current_state.targets.0.prefix.cidr", os.Getenv("OVH_VAC_PREFIX")),
+					testAccCheckVacPolicyTargets(res),
 					resource.TestCheckResourceAttrPair(data, "id", res, "id"),
 					resource.TestCheckResourceAttr(data, "target_spec.name", name),
 				),

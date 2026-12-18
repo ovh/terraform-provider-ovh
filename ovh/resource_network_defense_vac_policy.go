@@ -3,12 +3,17 @@ package ovh
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/url"
+	"slices"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/helpers"
+	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
 var (
@@ -73,6 +78,54 @@ func vacPolicyForceQuery(data *NetworkDefenseVacPolicyModel) string {
 	return ""
 }
 
+func vacTargetKey(v VacPolicyTargetSpecTargetsValue) string {
+	cidr := v.Prefix.Cidr.ValueString()
+	if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
+		return ipNet.String()
+	}
+	return cidr
+}
+
+// vacPolicyOrderTargetsLike puts the API targets back in the prior (plan or state) order.
+// The API treats targets as a set: it returns them sorted by a random UUID and in canonical
+// CIDR form. A prior target that matches keeps its spelling. API-only targets go last, so drift shows.
+// Without a prior order (import), the targets are sorted by canonical CIDR so the result is stable.
+func vacPolicyOrderTargetsLike(got *VacPolicyTargetSpecValue, prior VacPolicyTargetSpecValue) {
+	if got.Targets.IsNull() || got.Targets.IsUnknown() {
+		return
+	}
+
+	remaining := make(map[string]attr.Value)
+	var order []string
+	for _, e := range got.Targets.Elements() {
+		k := vacTargetKey(e.(VacPolicyTargetSpecTargetsValue))
+		remaining[k] = e
+		order = append(order, k)
+	}
+	// A null or unknown prior has no elements, so the loop below adds nothing.
+	if prior.Targets.IsNull() || prior.Targets.IsUnknown() {
+		slices.Sort(order)
+	}
+
+	elems := make([]attr.Value, 0, len(order))
+	for _, e := range prior.Targets.Elements() {
+		k := vacTargetKey(e.(VacPolicyTargetSpecTargetsValue))
+		if _, ok := remaining[k]; ok {
+			elems = append(elems, e)
+			delete(remaining, k)
+		}
+	}
+	for _, k := range order {
+		if e, ok := remaining[k]; ok {
+			elems = append(elems, e)
+		}
+	}
+
+	got.Targets = ovhtypes.TfListNestedValue[VacPolicyTargetSpecTargetsValue]{
+		ListValue: basetypes.NewListValueMust(VacPolicyTargetSpecTargetsValue{}.Type(context.Background()), elems),
+	}
+}
+
 func (r *networkDefenseVacPolicyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data, createdData, responseData NetworkDefenseVacPolicyModel
 
@@ -105,6 +158,7 @@ func (r *networkDefenseVacPolicyResource) Create(ctx context.Context, req resour
 	}
 
 	responseData.MergeWith(&data)
+	vacPolicyOrderTargetsLike(&responseData.TargetSpec, data.TargetSpec)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
 }
 
@@ -128,6 +182,7 @@ func (r *networkDefenseVacPolicyResource) Read(ctx context.Context, req resource
 
 	// API values win so that drift shows up. State keeps what the API does not return (force, resource_name).
 	responseData.MergeWith(&data)
+	vacPolicyOrderTargetsLike(&responseData.TargetSpec, data.TargetSpec)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
 }
 
@@ -163,6 +218,7 @@ func (r *networkDefenseVacPolicyResource) Update(ctx context.Context, req resour
 
 	planData.Id = data.Id
 	responseData.MergeWith(&planData)
+	vacPolicyOrderTargetsLike(&responseData.TargetSpec, planData.TargetSpec)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
 }
 

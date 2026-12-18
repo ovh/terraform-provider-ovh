@@ -102,6 +102,8 @@ A VAC policy can be imported using the `resource_name` and the policy `id`, sepa
 $ terraform import ovh_network_defense_vac_policy.prod_webservers resource_name/policy_id
 ```
 
+An import sorts `target_spec.targets` by CIDR. List the targets in the same order in your configuration, or the next plan reorders them.
+
 Using an import block (Terraform 1.5 and later):
 
 ```terraform

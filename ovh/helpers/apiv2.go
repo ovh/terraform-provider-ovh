@@ -93,7 +93,7 @@ func WaitForAPIv2ResourceStatusReady(ctx context.Context, c *ovhwrap.Client, url
 		case "READY":
 			return nil
 		case "ERROR":
-			return retry.NonRetryableError(errors.New("resource is in status ERROR"))
+			return retry.NonRetryableError(fmt.Errorf("resource is in status ERROR: %s", resource.ErrorMessage))
 		default:
 			return retry.RetryableError(fmt.Errorf("resource not ready, retrying (current status: %s)", resource.ResourceStatus))
 		}

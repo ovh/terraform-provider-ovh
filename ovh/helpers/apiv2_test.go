@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -164,5 +165,22 @@ func TestWaitForAPIv2ResourceDeleted_StopsOnClientError(t *testing.T) {
 	}
 	if *calls != 1 {
 		t.Errorf("expected 1 GET call, got %d", *calls)
+	}
+}
+
+func TestWaitForAPIv2ResourceStatusReady_ErrorCarriesMessage(t *testing.T) {
+	const path = "/v2/test/resource/1"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/time" {
+			fmt.Fprint(w, "1700000000")
+			return
+		}
+		fmt.Fprint(w, `{"resourceStatus":"ERROR","errorMessage":"PrefixAlreadyAssigned"}`)
+	}))
+	t.Cleanup(server.Close)
+
+	err := WaitForAPIv2ResourceStatusReady(context.Background(), newTestClient(t, server.URL), path)
+	if err == nil || !strings.Contains(err.Error(), "PrefixAlreadyAssigned") {
+		t.Fatalf("expected an error carrying errorMessage, got %v", err)
 	}
 }
