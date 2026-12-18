@@ -114,6 +114,12 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 
 	// Update install options if needed
 	if installOptionsHasBeenSet(data) {
+		// Wait for any running VPS tasks to complete before rebuild
+		if err := r.waitForVPSTasks(ctx, data.ServiceName.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Error waiting for VPS tasks", err.Error())
+			return
+		}
+
 		endpoint := "/vps/" + url.PathEscape(data.ServiceName.ValueString()) + "/rebuild"
 		if err := r.config.OVHClient.Post(endpoint, data.ToInstallOptions(), nil); err != nil {
 			resp.Diagnostics.AddError(
@@ -123,7 +129,7 @@ func (r *vpsResource) Create(ctx context.Context, req resource.CreateRequest, re
 			return
 		}
 
-		// Wait for reinstallation to complete
+		// Wait for reinstallation to complete by polling the task returned by rebuild
 		err := r.waitForVPSReinstall(ctx, data.ServiceName.ValueString())
 		if err != nil {
 			resp.Diagnostics.AddError(
@@ -213,6 +219,12 @@ func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, re
 			return
 		}
 
+		// Wait for any running VPS tasks to complete before rebuild
+		if err := r.waitForVPSTasks(ctx, data.ServiceName.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Error waiting for VPS tasks", err.Error())
+			return
+		}
+
 		endpoint := "/vps/" + url.PathEscape(data.ServiceName.ValueString()) + "/rebuild"
 		if err := r.config.OVHClient.Post(endpoint, planData.ToInstallOptions(), nil); err != nil {
 			resp.Diagnostics.AddError(
@@ -222,7 +234,7 @@ func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, re
 			return
 		}
 
-		// Wait for reinstallation to complete
+		// Wait for reinstallation to complete by polling the task returned by rebuild
 		err := r.waitForVPSReinstall(ctx, data.ServiceName.ValueString())
 		if err != nil {
 			resp.Diagnostics.AddError(
@@ -250,23 +262,82 @@ func (r *vpsResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	resp.Diagnostics.Append(resp.State.Set(ctx, &responseData)...)
 }
 
+// waitForVPSTasks polls /vps/{serviceName}/tasks until no tasks are in "todo" or "doing" state.
+// This prevents the 403 "Action not available while there are running tasks on the VPS" error
+// when calling /rebuild while deliverVm or another task is still running.
+func (r *vpsResource) waitForVPSTasks(ctx context.Context, serviceName string) error {
+	type taskList []int64
+
+	err := retry.RetryContext(ctx, 30*time.Minute, func() *retry.RetryError {
+		var todoTasks, doingTasks taskList
+
+		// Check for todo tasks
+		endpoint := "/vps/" + url.PathEscape(serviceName) + "/tasks?state=todo"
+		if err := r.config.OVHClient.Get(endpoint, &todoTasks); err != nil {
+			return retry.NonRetryableError(fmt.Errorf("error calling GET %s: %w", endpoint, err))
+		}
+
+		// Check for doing tasks
+		endpoint = "/vps/" + url.PathEscape(serviceName) + "/tasks?state=doing"
+		if err := r.config.OVHClient.Get(endpoint, &doingTasks); err != nil {
+			return retry.NonRetryableError(fmt.Errorf("error calling GET %s: %w", endpoint, err))
+		}
+
+		if len(todoTasks) == 0 && len(doingTasks) == 0 {
+			return nil
+		}
+
+		return retry.RetryableError(fmt.Errorf("waiting for %d todo and %d doing VPS tasks to complete", len(todoTasks), len(doingTasks)))
+	})
+
+	return err
+}
+
+// waitForVPSReinstall polls the task returned by POST /vps/{serviceName}/rebuild
+// until it reaches "done" state. This ensures we wait for the actual reinstall
+// task to complete, not just the VPS state to become "running".
 func (r *vpsResource) waitForVPSReinstall(ctx context.Context, serviceName string) error {
-	var responseData VpsModel
+	type vpsTask struct {
+		ID       int64  `json:"id"`
+		State    string `json:"state"`
+		Type     string `json:"type"`
+		Progress int    `json:"progress"`
+		Date     string `json:"date"`
+	}
 
-	err := retry.RetryContext(ctx, 5*time.Minute, func() *retry.RetryError {
-		// Read updated resource
-		endpoint := "/vps/" + url.PathEscape(serviceName)
-		if err := r.config.OVHClient.Get(endpoint, &responseData); err != nil {
-			return retry.NonRetryableError(fmt.Errorf("error calling GET %s", endpoint))
+	err := retry.RetryContext(ctx, 30*time.Minute, func() *retry.RetryError {
+		var task vpsTask
+		endpoint := "/vps/" + url.PathEscape(serviceName) + "/tasks?state=doing"
+		if err := r.config.OVHClient.Get(endpoint, &task); err != nil {
+			// If the tasks endpoint returns 404 or empty, the task may be done
+			var tasks []vpsTask
+			endpoint = "/vps/" + url.PathEscape(serviceName) + "/tasks"
+			if err := r.config.OVHClient.Get(endpoint, &tasks); err != nil {
+				return retry.NonRetryableError(fmt.Errorf("error calling GET %s: %w", endpoint, err))
+			}
+			// Look for a reinstallVm task
+			found := false
+			for _, t := range tasks {
+				if t.Type == "reinstallVm" {
+					found = true
+					task = t
+					break
+				}
+			}
+			if !found {
+				// No reinstall task found, assume done
+				return nil
+			}
 		}
 
-		// Update is succesfull, return
-		if responseData.State.ValueString() != "running" {
-			return retry.RetryableError(errors.New("waiting for vps to finish reinstallation"))
+		if task.State == "done" {
+			return nil
+		}
+		if task.State == "error" || task.State == "cancelled" {
+			return retry.NonRetryableError(fmt.Errorf("VPS reinstall task %d failed with state: %s", task.ID, task.State))
 		}
 
-		return nil
-
+		return retry.RetryableError(fmt.Errorf("waiting for VPS reinstall task %d to complete (state: %s)", task.ID, task.State))
 	})
 
 	return err
