@@ -88,8 +88,8 @@ func managedKubernetesResourceAttributes() map[string]schema.Attribute {
 	replaceIfSet := stringplanmodifier.RequiresReplaceIfConfigured()
 
 	authorizedIps := optionalObject("IP allowlist for the API server", map[string]schema.Attribute{
-		"rules": optionalNestedList("Authorized CIDR blocks", map[string]schema.Attribute{
-			"cidr": optionalString("Authorized CIDR block, for example 203.0.113.0/24. Allow-all is 0.0.0.0/0"),
+		"rules": optionalNestedList("Authorized CIDR blocks. An empty list means no restriction", map[string]schema.Attribute{
+			"cidr": optionalString("Authorized CIDR block, for example 203.0.113.0/24"),
 		}),
 	})
 
@@ -208,7 +208,7 @@ func managedKubernetesResourceAttributes() map[string]schema.Attribute {
 					},
 					"default_egress": withVariants(optionalObject("Default egress route of the nodes. Defaults to MANAGED_GATEWAY on STANDARD, NODE_PUBLIC_INTERFACE on FREE", map[string]schema.Attribute{
 						"type": withOneOf(optionalString("Egress route type"), "MANAGED_GATEWAY", "NODE_PUBLIC_INTERFACE", "USER_GATEWAY"),
-						"user_gateway": optionalObject("User-provided egress gateway, required when type is USER_GATEWAY", map[string]schema.Attribute{
+						"user_gateway": optionalObject("User-provided egress gateway, only allowed when type is USER_GATEWAY. Required on FREE, rejected on STANDARD, where USER_GATEWAY configures no gateway on the nodes", map[string]schema.Attribute{
 							"ip": optionalString("IP address of the gateway"),
 						}),
 					}), "type", "user_gateway"),
