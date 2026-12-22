@@ -207,6 +207,7 @@ type CloudInstanceAPICurrentState struct {
 	Locked         bool                           `json:"locked,omitempty"`
 	SSHKeyName     string                         `json:"sshKeyName,omitempty"`
 	HostId         string                         `json:"hostId,omitempty"`
+	Tags           []string                       `json:"tags,omitempty"`
 	ProjectId      string                         `json:"projectId,omitempty"`
 	UserId         string                         `json:"userId,omitempty"`
 }
@@ -253,6 +254,7 @@ const (
 	instanceDescCsLocked     = "Whether the instance is locked against modifications. While locked, mutating actions are refused until it is unlocked"
 	instanceDescCsSSHKeyName = "Name of the SSH key pair injected into the instance at boot, null when none was provided"
 	instanceDescCsHostId     = "Opaque identifier of the physical host the instance is running on, as exposed by OpenStack. Null when not available"
+	instanceDescCsTags       = "Tags that Nova holds on the server. The API shows them and never changes them. Null when the server has no tag"
 	instanceDescCsProjectId  = "Identifier of the Public Cloud project the instance belongs to"
 	instanceDescCsUserId     = "Identifier of the OpenStack user that owns the instance"
 
@@ -467,6 +469,7 @@ func InstanceCurrentStateAttrTypes() map[string]attr.Type {
 		"locked":          types.BoolType,
 		"ssh_key_name":    ovhtypes.TfStringType{},
 		"host_id":         ovhtypes.TfStringType{},
+		"tags":            types.ListType{ElemType: ovhtypes.TfStringType{}},
 		"project_id":      ovhtypes.TfStringType{},
 		"user_id":         ovhtypes.TfStringType{},
 	}
@@ -1017,6 +1020,7 @@ func buildInstanceCurrentStateObject(ctx context.Context, state *CloudInstanceAP
 		"locked":          types.BoolValue(state.Locked),
 		"ssh_key_name":    tfStr(state.SSHKeyName),
 		"host_id":         tfStr(state.HostId),
+		"tags":            buildStringListFromAPI(state.Tags),
 		"project_id":      tfStr(state.ProjectId),
 		"user_id":         tfStr(state.UserId),
 	})

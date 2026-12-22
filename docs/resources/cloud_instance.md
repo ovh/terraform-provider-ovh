@@ -525,6 +525,7 @@ The following attributes are exported:
   * `locked` - Whether the instance is locked against modifications. While locked, mutating actions are refused until it is unlocked.
   * `ssh_key_name` - Name of the SSH key pair injected into the instance at boot, null when none was provided.
   * `host_id` - Opaque identifier of the physical host the instance is running on, as exposed by OpenStack. Null when not available.
+  * `tags` - Tags that Nova holds on the server. The API shows them and never changes them. Null when the server has no tag.
   * `project_id` - Identifier of the Public Cloud project the instance belongs to.
   * `user_id` - Identifier of the OpenStack user that owns the instance.
   * `flavor` - Observed flavor of the instance, with its full sizing details:

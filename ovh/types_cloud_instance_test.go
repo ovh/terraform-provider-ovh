@@ -211,6 +211,51 @@ func TestUnitCloudInstanceMergeWithNilCurrentState(t *testing.T) {
 	}
 }
 
+func TestUnitCloudInstanceMergeWithCurrentStateTags(t *testing.T) {
+	cases := []struct {
+		name             string
+		currentStateJSON string
+		wantTags         []string
+	}{
+		{name: "with_tags", currentStateJSON: `{"name":"n","tags":["a","b"]}`, wantTags: []string{"a", "b"}},
+		{name: "without_tags", currentStateJSON: `{"name":"n"}`, wantTags: nil},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var currentState CloudInstanceAPICurrentState
+			if err := json.Unmarshal([]byte(testCase.currentStateJSON), &currentState); err != nil {
+				t.Fatalf("unmarshal currentState: %v", err)
+			}
+			resp := &CloudInstanceAPIResponse{
+				Id:             "inst-tags",
+				ResourceStatus: "READY",
+				TargetSpec:     &CloudInstanceAPITargetSpec{Name: "n", Location: &CloudInstanceAPILocation{Region: "GRA11"}},
+				CurrentState:   &currentState,
+			}
+			m := &CloudInstanceModel{}
+			m.MergeWith(context.Background(), resp, m.priorSpec())
+
+			tagsList, ok := m.CurrentState.Attributes()["tags"].(types.List)
+			if !ok {
+				t.Fatalf("current_state.tags is not a list: %T", m.CurrentState.Attributes()["tags"])
+			}
+			if testCase.wantTags == nil {
+				if !tagsList.IsNull() {
+					t.Fatalf("current_state.tags = %v, want null", tagsList)
+				}
+				return
+			}
+			gotTags := make([]string, 0, len(tagsList.Elements()))
+			for _, element := range tagsList.Elements() {
+				gotTags = append(gotTags, element.(ovhtypes.TfStringValue).ValueString())
+			}
+			if !reflect.DeepEqual(gotTags, testCase.wantTags) {
+				t.Fatalf("current_state.tags = %v, want %v", gotTags, testCase.wantTags)
+			}
+		})
+	}
+}
+
 func instanceNetworkRefObj(networkId, subnetId, ip attr.Value, autoAssign attr.Value) attr.Value {
 	obj, _ := types.ObjectValue(instanceNetworkRefAttrTypes(), map[string]attr.Value{
 		"network_id":            networkId,

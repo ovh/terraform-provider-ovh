@@ -121,6 +121,7 @@ func instanceCurrentStateDataSourceSchemaAttributes() map[string]schema.Attribut
 		"locked":       schema.BoolAttribute{Computed: true, Description: instanceDescCsLocked, MarkdownDescription: instanceDescCsLocked},
 		"ssh_key_name": schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsSSHKeyName, MarkdownDescription: instanceDescCsSSHKeyName},
 		"host_id":      schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsHostId, MarkdownDescription: instanceDescCsHostId},
+		"tags":         schema.ListAttribute{ElementType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsTags, MarkdownDescription: instanceDescCsTags},
 		"project_id":   schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsProjectId, MarkdownDescription: instanceDescCsProjectId},
 		"user_id":      schema.StringAttribute{CustomType: ovhtypes.TfStringType{}, Computed: true, Description: instanceDescCsUserId, MarkdownDescription: instanceDescCsUserId},
 		"flavor": schema.SingleNestedAttribute{Computed: true, Description: instanceDescCsFlavor, MarkdownDescription: instanceDescCsFlavor, Attributes: map[string]schema.Attribute{
