@@ -26,6 +26,7 @@ data "ovh_okms_service_key" "key_info" {
 - `iam` (Attributes) IAM resource metadata (see [below for nested schema](#nestedatt--iam))
 - `keys` (Attributes List) The key in JWK format (see [below for nested schema](#nestedatt--keys))
 - `name` (String) Key name
+- `protection_level` (String) Protection level of the key (`SOFTWARE` or `HSM`)
 - `size` (Number) Size of the key
 - `state` (String) State of the key
 - `type` (String) Key type

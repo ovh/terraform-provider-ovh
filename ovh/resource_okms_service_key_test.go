@@ -65,6 +65,10 @@ func kmsServiceKeyStateCommonChecks(resName string, keyName string) []statecheck
 			knownvalue.StringExact(keyName)),
 		statecheck.ExpectKnownValue(
 			resName,
+			tfjsonpath.New("protection_level"),
+			knownvalue.StringExact("SOFTWARE")),
+		statecheck.ExpectKnownValue(
+			resName,
 			tfjsonpath.New("state"),
 			knownvalue.StringExact("ACTIVE")),
 	}
@@ -171,12 +175,13 @@ resource "ovh_okms" "kms" {
 }
 
 resource "ovh_okms_service_key" "key_oct" {
-  okms_id    = ovh_okms.kms.id
-  name       = "%[1]s-sk-oct"
-  type       = "oct"
-  size       = 256
-  operations = ["encrypt", "decrypt"]
-  context    = "%[2]s"
+  okms_id          = ovh_okms.kms.id
+  name             = "%[1]s-sk-oct"
+  protection_level = "%[3]s"
+  type             = "oct"
+  size             = 256
+  operations       = ["encrypt", "decrypt"]
+  context          = "%[2]s"
 }
 
 resource "ovh_okms_service_key" "key_rsa" {
@@ -196,10 +201,11 @@ resource "ovh_okms_service_key" "key_ecdsa" {
 }
 
 resource "ovh_okms_service_key_jwk" "key_oct_jwk" {
-  okms_id    = ovh_okms.kms.id
-  name       = "%[1]s-sk-oct-jwk"
-  context    = "%[2]s"
-  keys       = [{
+  okms_id          = ovh_okms.kms.id
+  name             = "%[1]s-sk-oct-jwk"
+  protection_level = "SOFTWARE"
+  context          = "%[2]s"
+  keys             = [{
       k       = "Wc7IgEZzWicZf1LTJUtA0w"
       key_ops = ["encrypt", "decrypt"]
       kty     = "oct"
@@ -368,6 +374,7 @@ func kmsServiceKeyDatasourceChecks(resName string, datasourceName string) []stat
 		"name",
 		"okms_id",
 		"operations",
+		"protection_level",
 		"size",
 		"state",
 		"type",
@@ -413,6 +420,7 @@ func kmsJwkDatasourceChecks(resName string, datasourceName string) []statecheck.
 		"id",
 		"name",
 		"okms_id",
+		"protection_level",
 		"size",
 		"state",
 		"type",
@@ -638,12 +646,12 @@ func TestAccOkmsServiceKey(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				// Test key creation
-				Config:            fmt.Sprintf(confOkmsServiceKeyTest, resName, "ctx"),
+				Config:            fmt.Sprintf(confOkmsServiceKeyTest, resName, "ctx", "SOFTWARE"),
 				ConfigStateChecks: getAllChecks(resName),
 			},
 			{
 				// Test name update
-				Config: fmt.Sprintf(confOkmsServiceKeyTest, resName+"2", "ctx"),
+				Config: fmt.Sprintf(confOkmsServiceKeyTest, resName+"2", "ctx", "SOFTWARE"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectNonEmptyPlan(),
@@ -662,7 +670,7 @@ func TestAccOkmsServiceKey(t *testing.T) {
 			},
 			{
 				// Test context update
-				Config: fmt.Sprintf(confOkmsServiceKeyTest, resName+"2", "newctx"),
+				Config: fmt.Sprintf(confOkmsServiceKeyTest, resName+"2", "newctx", "SOFTWARE"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectNonEmptyPlan(),
@@ -680,8 +688,19 @@ func TestAccOkmsServiceKey(t *testing.T) {
 				ConfigStateChecks: getAllChecks(resName + "2"),
 			},
 			{
+				// Check the replacement plan without provisioning an HSM key.
+				Config:             fmt.Sprintf(confOkmsServiceKeyTest, resName+"2", "newctx", "HSM"),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ovh_okms_service_key.key_oct", plancheck.ResourceActionReplace),
+					},
+				},
+			},
+			{
 				// Test datasource
-				Config:            fmt.Sprintf(confOkmsServiceKeyTest+confOkmsServiceKeyDatasourceTest, resName+"2", "newctx"),
+				Config:            fmt.Sprintf(confOkmsServiceKeyTest+confOkmsServiceKeyDatasourceTest, resName+"2", "newctx", "SOFTWARE"),
 				ConfigStateChecks: getAllDatasourceChecks(),
 			},
 		},

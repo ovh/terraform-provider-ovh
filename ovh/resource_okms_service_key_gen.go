@@ -15,6 +15,24 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 )
 
+func okmsServiceKeyProtectionLevelAttribute() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:          ovhtypes.TfStringType{},
+		Optional:            true,
+		Computed:            true,
+		Description:         "Key protection level (SOFTWARE or HSM). Changing it replaces the key.",
+		MarkdownDescription: "Key protection level (SOFTWARE or HSM). Changing it replaces the key.",
+		PlanModifiers: []planmodifier.String{
+			stringplanmodifier.RequiresReplaceIfConfigured(),
+			// Older states have no level until the API returns it.
+			stringplanmodifier.UseNonNullStateForUnknown(),
+		},
+		Validators: []validator.String{
+			stringvalidator.OneOf("SOFTWARE", "HSM"),
+		},
+	}
+}
+
 func OkmsServiceKeyResourceSchema(ctx context.Context) schema.Schema {
 	attrs := map[string]schema.Attribute{
 		"context": schema.StringAttribute{
@@ -107,6 +125,7 @@ func OkmsServiceKeyResourceSchema(ctx context.Context) schema.Schema {
 				listplanmodifier.UseStateForUnknown(),
 			},
 		},
+		"protection_level": okmsServiceKeyProtectionLevelAttribute(),
 		"size": schema.Int64Attribute{
 			CustomType:          ovhtypes.TfInt64Type{},
 			Optional:            true,
@@ -175,6 +194,7 @@ type OkmsServiceKeyResourceModel struct {
 	Name               ovhtypes.TfStringValue                             `tfsdk:"name" json:"name"`
 	OkmsId             ovhtypes.TfStringValue                             `tfsdk:"okms_id" json:"okmsId"`
 	Operations         ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations"`
+	ProtectionLevel    ovhtypes.TfStringValue                             `tfsdk:"protection_level" json:"protectionLevel"`
 	Size               ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size"`
 	State              ovhtypes.TfStringValue                             `tfsdk:"state" json:"state"`
 	Type               ovhtypes.TfStringValue                             `tfsdk:"type" json:"type"`
@@ -233,6 +253,7 @@ type OkmsServiceKeyWritableModel struct {
 	DeactivationReason *ovhtypes.TfStringValue                             `tfsdk:"deactivation_reason" json:"deactivationReason,omitempty"`
 	Name               *ovhtypes.TfStringValue                             `tfsdk:"name" json:"name,omitempty"`
 	Operations         *ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations,omitempty"`
+	ProtectionLevel    *ovhtypes.TfStringValue                             `tfsdk:"protection_level" json:"protectionLevel,omitempty"`
 	Size               *ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size,omitempty"`
 	State              *ovhtypes.TfStringValue                             `tfsdk:"state" json:"state,omitempty"`
 	Type               *ovhtypes.TfStringValue                             `tfsdk:"type" json:"type,omitempty"`
@@ -255,6 +276,10 @@ func (v OkmsServiceKeyResourceModel) ToCreate() *OkmsServiceKeyWritableModel {
 
 	if !v.Operations.IsUnknown() {
 		res.Operations = &v.Operations
+	}
+
+	if !v.ProtectionLevel.IsNull() && !v.ProtectionLevel.IsUnknown() {
+		res.ProtectionLevel = &v.ProtectionLevel
 	}
 
 	if !v.Size.IsUnknown() {

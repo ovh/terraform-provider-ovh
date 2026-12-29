@@ -30,6 +30,7 @@ data "ovh_okms_service_key_pem" "key_info" {
 - `keys_pem` (Attributes List) The keys in PEM format (see [below for nested schema](#nestedatt--keys_pem))
 - `name` (String) Key name
 - `operations` (List of String) The operations for which the key is intended to be used
+- `protection_level` (String) Protection level of the key (`SOFTWARE` or `HSM`)
 - `size` (Number) Size of the key
 - `state` (String) State of the key
 - `type` (String) Key type
