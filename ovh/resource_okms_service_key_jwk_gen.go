@@ -289,6 +289,7 @@ func OkmsServiceKeyJwkResourceSchema(ctx context.Context) schema.Schema {
 				stringplanmodifier.UseStateForUnknown(),
 			},
 		},
+		"protection_level": okmsServiceKeyProtectionLevelAttribute(),
 		"size": schema.Int64Attribute{
 			CustomType:          ovhtypes.TfInt64Type{},
 			Computed:            true,
@@ -344,6 +345,7 @@ type OkmsServiceKeyJwkResourceModel struct {
 	Keys               ovhtypes.TfListNestedValue[JwkFullValue] `tfsdk:"keys" json:"keys"`
 	Name               ovhtypes.TfStringValue                   `tfsdk:"name" json:"name"`
 	OkmsId             ovhtypes.TfStringValue                   `tfsdk:"okms_id" json:"okmsId"`
+	ProtectionLevel    ovhtypes.TfStringValue                   `tfsdk:"protection_level" json:"protectionLevel"`
 	Size               ovhtypes.TfInt64Value                    `tfsdk:"size" json:"size"`
 	State              ovhtypes.TfStringValue                   `tfsdk:"state" json:"state"`
 	Type               ovhtypes.TfStringValue                   `tfsdk:"type" json:"type"`
@@ -423,6 +425,7 @@ type OkmsServiceKeyJwkWritableModel struct {
 	DeactivationReason *ovhtypes.TfStringValue                           `tfsdk:"deactivation_reason" json:"deactivationReason,omitempty"`
 	Keys               *ovhtypes.TfListNestedValue[JwkFullWritableValue] `tfsdk:"keys" json:"keys,omitempty"`
 	Name               *ovhtypes.TfStringValue                           `tfsdk:"name" json:"name,omitempty"`
+	ProtectionLevel    *ovhtypes.TfStringValue                           `tfsdk:"protection_level" json:"protectionLevel,omitempty"`
 	State              *ovhtypes.TfStringValue                           `tfsdk:"state" json:"state,omitempty"`
 }
 
@@ -450,6 +453,10 @@ func (v OkmsServiceKeyJwkResourceModel) ToCreate(diag *diag.Diagnostics, ctx con
 
 	if !v.Name.IsUnknown() {
 		res.Name = &v.Name
+	}
+
+	if !v.ProtectionLevel.IsNull() && !v.ProtectionLevel.IsUnknown() {
+		res.ProtectionLevel = &v.ProtectionLevel
 	}
 
 	return res

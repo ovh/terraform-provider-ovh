@@ -76,6 +76,7 @@ resource "ovh_okms_service_key_jwk" "key_ecdsa" {
 ### Optional
 
 - `context` (String) Context of the key
+- `protection_level` (String) Key protection level. New keys default to `SOFTWARE`. Set `HSM` in a supported region for hardware protection. Only public RSA and EC keys can be imported directly into an HSM. Symmetric and private keys require a wrapped import, which this resource does not support. Changing the level replaces the key. Omitting it keeps the current level for in-place updates. Set it explicitly before replacing an HSM key, including when using `terraform apply -replace`.
 
 ### Read-Only
 

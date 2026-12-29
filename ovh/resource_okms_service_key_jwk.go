@@ -64,6 +64,7 @@ func (r *okmsServiceKeyJwkResource) Create(ctx context.Context, req resource.Cre
 	}
 
 	data.MergeWith(&responseData)
+	data.ProtectionLevel = responseData.ProtectionLevel
 	// Save data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
@@ -78,6 +79,7 @@ func (r *okmsServiceKeyJwkResource) Create(ctx context.Context, req resource.Cre
 	}
 
 	data.MergeWith(&responseData)
+	data.ProtectionLevel = responseData.ProtectionLevel
 	// Save updated data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -106,6 +108,7 @@ func (r *okmsServiceKeyJwkResource) Read(ctx context.Context, req resource.ReadR
 	}
 
 	data.MergeWith(&responseData)
+	data.ProtectionLevel = responseData.ProtectionLevel
 
 	// Save updated data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)

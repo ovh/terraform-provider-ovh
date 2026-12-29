@@ -53,17 +53,18 @@ func OkmsServiceKeyPemDataSourceSchema(ctx context.Context) schema.Schema {
 }
 
 type OkmsServiceKeyPemModel struct {
-	CreatedAt  ovhtypes.TfStringValue                             `tfsdk:"created_at" json:"createdAt"`
-	Curve      ovhtypes.TfStringValue                             `tfsdk:"curve" json:"curve"`
-	Iam        IamValue                                           `tfsdk:"iam" json:"iam"`
-	Id         ovhtypes.TfStringValue                             `tfsdk:"id" json:"id"`
-	Keys       ovhtypes.TfListNestedValue[PemValue]               `tfsdk:"keys_pem" json:"keysPEM"`
-	Name       ovhtypes.TfStringValue                             `tfsdk:"name" json:"name"`
-	OkmsId     ovhtypes.TfStringValue                             `tfsdk:"okms_id" json:"okmsId"`
-	Operations ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations"`
-	Size       ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size"`
-	State      ovhtypes.TfStringValue                             `tfsdk:"state" json:"state"`
-	Type       ovhtypes.TfStringValue                             `tfsdk:"type" json:"type"`
+	CreatedAt       ovhtypes.TfStringValue                             `tfsdk:"created_at" json:"createdAt"`
+	Curve           ovhtypes.TfStringValue                             `tfsdk:"curve" json:"curve"`
+	Iam             IamValue                                           `tfsdk:"iam" json:"iam"`
+	Id              ovhtypes.TfStringValue                             `tfsdk:"id" json:"id"`
+	Keys            ovhtypes.TfListNestedValue[PemValue]               `tfsdk:"keys_pem" json:"keysPEM"`
+	Name            ovhtypes.TfStringValue                             `tfsdk:"name" json:"name"`
+	OkmsId          ovhtypes.TfStringValue                             `tfsdk:"okms_id" json:"okmsId"`
+	Operations      ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations"`
+	ProtectionLevel ovhtypes.TfStringValue                             `tfsdk:"protection_level" json:"protectionLevel"`
+	Size            ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size"`
+	State           ovhtypes.TfStringValue                             `tfsdk:"state" json:"state"`
+	Type            ovhtypes.TfStringValue                             `tfsdk:"type" json:"type"`
 }
 
 func (v *OkmsServiceKeyPemModel) MergeWith(other *OkmsServiceKeyPemModel) {

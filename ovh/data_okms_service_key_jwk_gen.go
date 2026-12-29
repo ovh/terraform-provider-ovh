@@ -116,6 +116,7 @@ func OkmsServiceKeyJwkDataSourceSchema(ctx context.Context) schema.Schema {
 			Description:         "Okms ID",
 			MarkdownDescription: "Okms ID",
 		},
+		"protection_level": okmsServiceKeyProtectionLevelDataSourceAttribute(),
 		"size": schema.Int64Attribute{
 			CustomType:          ovhtypes.TfInt64Type{},
 			Computed:            true,
@@ -144,15 +145,16 @@ func OkmsServiceKeyJwkDataSourceSchema(ctx context.Context) schema.Schema {
 }
 
 type OkmsServiceKeyJwkModel struct {
-	CreatedAt ovhtypes.TfStringValue               `tfsdk:"created_at" json:"createdAt"`
-	Id        ovhtypes.TfStringValue               `tfsdk:"id" json:"id"`
-	Iam       IamValue                             `tfsdk:"iam" json:"iam"`
-	Keys      ovhtypes.TfListNestedValue[JwkValue] `tfsdk:"keys" json:"keys"`
-	Name      ovhtypes.TfStringValue               `tfsdk:"name" json:"name"`
-	OkmsId    ovhtypes.TfStringValue               `tfsdk:"okms_id" json:"okmsId"`
-	Size      ovhtypes.TfInt64Value                `tfsdk:"size" json:"size"`
-	State     ovhtypes.TfStringValue               `tfsdk:"state" json:"state"`
-	Type      ovhtypes.TfStringValue               `tfsdk:"type" json:"type"`
+	CreatedAt       ovhtypes.TfStringValue               `tfsdk:"created_at" json:"createdAt"`
+	Id              ovhtypes.TfStringValue               `tfsdk:"id" json:"id"`
+	Iam             IamValue                             `tfsdk:"iam" json:"iam"`
+	Keys            ovhtypes.TfListNestedValue[JwkValue] `tfsdk:"keys" json:"keys"`
+	Name            ovhtypes.TfStringValue               `tfsdk:"name" json:"name"`
+	OkmsId          ovhtypes.TfStringValue               `tfsdk:"okms_id" json:"okmsId"`
+	ProtectionLevel ovhtypes.TfStringValue               `tfsdk:"protection_level" json:"protectionLevel"`
+	Size            ovhtypes.TfInt64Value                `tfsdk:"size" json:"size"`
+	State           ovhtypes.TfStringValue               `tfsdk:"state" json:"state"`
+	Type            ovhtypes.TfStringValue               `tfsdk:"type" json:"type"`
 }
 
 func (v *OkmsServiceKeyJwkModel) MergeWith(other *OkmsServiceKeyJwkModel) {

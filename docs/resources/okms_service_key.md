@@ -47,6 +47,7 @@ resource "ovh_okms_service_key" "key_ecdsa" {
 
 - `context` (String) Context of the key
 - `curve` (String) Curve type, for Elliptic Curve (EC) keys (Either P-256, P-384 or P-521)
+- `protection_level` (String) Key protection level. New keys default to `SOFTWARE`. Set `HSM` in a supported region for hardware protection. Changing the level replaces the key. Omitting it keeps the current level for in-place updates. Set it explicitly before replacing an HSM key, including when using `terraform apply -replace`.
 - `size` (Number) Size of the key to be created, for symmetric and RSA keys (One of 128, 192 or 256 for symmetric keys, or one of 2048, 3072 or 4096 for RSA keys)
 
 ### Read-Only

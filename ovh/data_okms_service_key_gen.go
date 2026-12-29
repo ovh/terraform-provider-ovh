@@ -6,6 +6,15 @@ import (
 	ovhtypes "github.com/ovh/terraform-provider-ovh/v2/ovh/types"
 )
 
+func okmsServiceKeyProtectionLevelDataSourceAttribute() schema.StringAttribute {
+	return schema.StringAttribute{
+		CustomType:          ovhtypes.TfStringType{},
+		Computed:            true,
+		Description:         "Key protection level (SOFTWARE or HSM)",
+		MarkdownDescription: "Key protection level (SOFTWARE or HSM)",
+	}
+}
+
 func OkmsServiceKeyAttributes(ctx context.Context) map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"created_at": schema.StringAttribute{
@@ -38,6 +47,7 @@ func OkmsServiceKeyAttributes(ctx context.Context) map[string]schema.Attribute {
 			Description:         "The operations for which the key is intended to be used",
 			MarkdownDescription: "The operations for which the key is intended to be used",
 		},
+		"protection_level": okmsServiceKeyProtectionLevelDataSourceAttribute(),
 		"size": schema.Int64Attribute{
 			CustomType:          ovhtypes.TfInt64Type{},
 			Computed:            true,
@@ -75,16 +85,17 @@ func OkmsServiceKeyDataSourceSchema(ctx context.Context) schema.Schema {
 }
 
 type OkmsServiceKeyModel struct {
-	CreatedAt  ovhtypes.TfStringValue                             `tfsdk:"created_at" json:"createdAt"`
-	Curve      ovhtypes.TfStringValue                             `tfsdk:"curve" json:"curve"`
-	Iam        IamValue                                           `tfsdk:"iam" json:"iam"`
-	Id         ovhtypes.TfStringValue                             `tfsdk:"id" json:"id"`
-	Name       ovhtypes.TfStringValue                             `tfsdk:"name" json:"name"`
-	OkmsId     ovhtypes.TfStringValue                             `tfsdk:"okms_id" json:"okmsId"`
-	Operations ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations"`
-	Size       ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size"`
-	State      ovhtypes.TfStringValue                             `tfsdk:"state" json:"state"`
-	Type       ovhtypes.TfStringValue                             `tfsdk:"type" json:"type"`
+	CreatedAt       ovhtypes.TfStringValue                             `tfsdk:"created_at" json:"createdAt"`
+	Curve           ovhtypes.TfStringValue                             `tfsdk:"curve" json:"curve"`
+	Iam             IamValue                                           `tfsdk:"iam" json:"iam"`
+	Id              ovhtypes.TfStringValue                             `tfsdk:"id" json:"id"`
+	Name            ovhtypes.TfStringValue                             `tfsdk:"name" json:"name"`
+	OkmsId          ovhtypes.TfStringValue                             `tfsdk:"okms_id" json:"okmsId"`
+	Operations      ovhtypes.TfListNestedValue[ovhtypes.TfStringValue] `tfsdk:"operations" json:"operations"`
+	ProtectionLevel ovhtypes.TfStringValue                             `tfsdk:"protection_level" json:"protectionLevel"`
+	Size            ovhtypes.TfInt64Value                              `tfsdk:"size" json:"size"`
+	State           ovhtypes.TfStringValue                             `tfsdk:"state" json:"state"`
+	Type            ovhtypes.TfStringValue                             `tfsdk:"type" json:"type"`
 }
 
 func (v *OkmsServiceKeyModel) MergeWith(other *OkmsServiceKeyModel) {

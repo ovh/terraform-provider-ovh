@@ -93,6 +93,7 @@ func (r *okmsServiceKeyResource) Read(ctx context.Context, req resource.ReadRequ
 	}
 
 	data.MergeWith(&responseData)
+	data.ProtectionLevel = responseData.ProtectionLevel
 
 	// Save updated data into Terraform state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
