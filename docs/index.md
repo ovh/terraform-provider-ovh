@@ -186,6 +186,8 @@ The configuration files are looked up in the same locations as the standard `.ov
 2. Current user's home directory: `~/.ovh.conf`
 3. System wide configuration: `/etc/ovh.conf`
 
+To load the profiles from a single file in another location, set the `OVH_CONFIG_FILE` environment variable to its path. The three locations above are then ignored.
+
 The priority order for credential resolution is: HCL provider arguments > environment variables > profile values > default `.ovh.conf` sections (loaded by go-ovh).
 
 ## Example Usage
