@@ -554,6 +554,7 @@ func (p *OvhProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewNetworkDefenseVacResourceResource,
 		NewOkmsResource,
 		NewOkmsCredentialResource,
+		NewOkmsLogSubscriptionResource,
 		NewOkmsServiceKeyResource,
 		NewOkmsServiceKeyJwkResource,
 		NewOkmsSecretResource,
