@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	cleanhttp "github.com/hashicorp/go-cleanhttp"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/logging"
 	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/terraform-provider-ovh/v2/ovh/ovhwrap"
 	"go.uber.org/ratelimit"
@@ -273,8 +272,8 @@ func (c *Config) load() error {
 
 	// Chain transports: schemasVersion (adds X-Schemas-Version for /v2/ paths)
 	// → extra headers (adds user-configured HTTP headers)
-	// → logging (logs request/response) → original transport (sends over the wire).
-	httpClient.Transport = newSchemasVersionTransport(newHeadersTransport(c.HttpHeaders, logging.NewTransport("OVH", httpClient.Transport)))
+	// → logging (skips sensitive requests and responses) → original transport (sends over the wire).
+	httpClient.Transport = newSchemasVersionTransport(newHeadersTransport(c.HttpHeaders, newLoggingTransport(httpClient.Transport)))
 	c.OVHClient = ovhwrap.NewClient(targetClient, c.ApiRateLimit)
 	return nil
 }
