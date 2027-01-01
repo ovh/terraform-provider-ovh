@@ -380,7 +380,10 @@ func (m *CloudStorageObjectBucketModel) MergeWith(ctx context.Context, response 
 		m.Region = ovhtypes.TfStringValue{StringValue: types.StringValue(response.TargetSpec.Location.Region)}
 	}
 
-	m.OwnerUserId = nullableTfString(response.TargetSpec.OwnerUserId)
+	// The API never returns the owner: keep the configured one, or every refresh plans a replacement.
+	if response.TargetSpec.OwnerUserId != "" || m.OwnerUserId.IsUnknown() {
+		m.OwnerUserId = nullableTfString(response.TargetSpec.OwnerUserId)
+	}
 	m.Encryption = buildStorageObjectBucketEncryptionObject(response.TargetSpec.Encryption)
 	m.Versioning = buildStorageObjectBucketVersioningObject(response.TargetSpec.Versioning)
 	// Buckets the API adopted from S3 store {status: DISABLED}: keep an unset
