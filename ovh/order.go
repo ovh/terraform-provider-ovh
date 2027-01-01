@@ -405,14 +405,16 @@ func orderCreate(d *OrderModel, config *Config, product string, waitForCompletio
 
 	}
 
+	// The order is paid: its ID is known to the caller even if it is not
+	// delivered in time.
+	d.Order.OrderId = types.TfInt64Value{Int64Value: basetypes.NewInt64Value(checkout.OrderID)}
+
 	// Wait for order to be completed
 	if waitForCompletion {
 		if err := waitOrderCompletion(config, checkout.OrderID, timeout); err != nil {
 			return fmt.Errorf("waiting for order (%d): %s", checkout.OrderID, err)
 		}
 	}
-
-	d.Order.OrderId = types.TfInt64Value{Int64Value: basetypes.NewInt64Value(checkout.OrderID)}
 
 	return nil
 }
